@@ -10,5 +10,9 @@ Version 2.0. It is vendored unmodified in Vendor/OpenCine at revision
 carries, are in Vendor/OpenCine/NOTICE and Vendor/OpenCine/THIRD-PARTY-NOTICES.md. The built app
 carries OpenCine's LICENSE and NOTICE in Contents/Resources.
 
+Sources/ZRRemote/MacUSBCameraTransport.swift is derived from OpenCine's
+Sources/OpenCineNikon/USBCameraTransport.swift at the same revision, modified to run on macOS
+through ImageCaptureCore. Its header states the changes.
+
 Nikon, Nikon Z and ZR are trademarks of Nikon Corporation. Viewfinder is an independent project
 and is not affiliated with, endorsed by or supported by Nikon.

@@ -91,6 +91,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if Bundle.main.bundleURL.pathExtension != "app" {
             NSApp.activate(ignoringOtherApps: true)
         }
+        // Watch the USB ports once the first window is up. Only Nikon cameras are ever opened.
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { CameraController.shared.startUSBWatch() }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

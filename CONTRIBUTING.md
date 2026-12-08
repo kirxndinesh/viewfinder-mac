@@ -8,8 +8,8 @@ welcome.
 Open an issue with:
 
 - what you did, what you expected, and what happened;
-- the camera's model and firmware, and how it was connected (the camera's own Wi-Fi, a router, or
-  a phone's hotspot);
+- the camera's model and firmware, and how it was connected (the camera's own Wi-Fi, a router, a
+  phone's hotspot, or USB-C);
 - the **connection log**: it is in the inspector and on the connect screen, with a copy button;
 - your macOS version and Mac.
 
@@ -47,6 +47,8 @@ edit it here. If OpenCine needs a fix, send it to
 [OpenCine](https://github.com/erik-sutton95/OpenCine) and update the vendored copy to the new
 revision (and `Vendor/OpenCine/VENDORED_REVISION`) once it lands. Work around upstream problems in
 `Sources/ZRRemote`, as `BonjourCameraSearch.swift` does, and say so in a comment.
+`MacUSBCameraTransport.swift` is the one file derived from OpenCine's code (its iOS-only USB
+transport, adapted for macOS); if you change it, add your change to the list in its header.
 
 ## Design
 

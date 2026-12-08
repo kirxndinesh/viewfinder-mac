@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Live view and remote for the Nikon ZR, on a Mac.</b><br>
-  A free, open-source wireless monitor and remote for Nikon Z cameras, for macOS 14 and later.
+  A free, open-source monitor and remote for Nikon Z cameras, over Wi-Fi or USB-C, for macOS 14 and later.
 </p>
 
 <p align="center">
@@ -15,10 +15,12 @@
 </p>
 
 Viewfinder turns a Mac into a monitor and remote for a Nikon ZR (and other Nikon Z bodies) over
-Wi-Fi. You see the picture as the camera sees it, judge it with proper monitoring tools, start and
+Wi-Fi or a USB-C cable. You see the picture as the camera sees it, judge it with proper monitoring tools, start and
 stop recording, and change exposure without touching the camera.
 
 - **Live view** with size and detail presets, rotation that follows the body, and click-to-focus.
+- **Wi-Fi or USB-C:** the camera's own network, a shared one, or a cable, which is steadier and
+  still lets the camera record.
 - **Record** start and stop, always sent as an explicit command from the state the camera reports.
 - **Exposure:** ISO, shutter angle or speed, iris, white balance and focus mode, each a menu along
   the bottom of the picture.
@@ -56,6 +58,8 @@ phone apps. See [How it's built](#how-its-built).
 - The Xcode command line tools, with Swift 6 (`xcode-select --install`). Full Xcode isn't needed.
 - A Nikon ZR, or another Nikon Z body whose Network menu offers **Connect to computer**. Without
   a camera, the [simulator](#testing-without-a-camera) stands in.
+- For USB-C, a USB-C data cable. A charge-only cable doesn't carry data, so the camera never
+  shows up.
 
 ## Install
 
@@ -82,7 +86,8 @@ Network.
 
 ## Connect the camera
 
-On the camera, open the **Network menu → Connect to computer**. Then choose one of two ways:
+There are two links: Wi-Fi, below, or [a USB-C cable](#over-usb-c). For Wi-Fi, open the camera's
+**Network menu → Connect to computer**. Then choose one of two ways:
 
 1. **The camera's own Wi-Fi (access point).** The camera shows a network name and password. Join
    that network from the Mac's Wi-Fi menu, then connect to `192.168.1.1` (the default address).
@@ -113,6 +118,27 @@ the address field starts it over.
 
 Only one device can control the camera at a time. Disconnect the phone app before connecting the
 Mac.
+
+### Over USB-C
+
+The cable carries the same remote-control session as Wi-Fi, so the picture arrives sooner and
+steadier, and the camera still records. This is how RED Control, ZineControl and Parallax connect
+over a cable. It is not the camera's webcam mode (UVC), which stops the camera recording.
+
+1. On the camera, set **Network menu → USB** to **MTP/PTP**.
+2. Optional: set **Setup menu → USB connection priority** to **Shooting**, so the camera's own
+   screen stays on while it is plugged in.
+3. Plug the camera into the Mac with a USB-C data cable. It appears under **USB-C** on the connect
+   screen. Press **Connect**.
+
+There is no pairing over the cable. The first connect after plugging in takes about 20 s while
+macOS opens the camera and reads its card; the connect screen shows progress. If Photos or
+Image Capture opens when you plug in, quit it: only one app can use the camera's USB connection at
+a time. The camera may grey out its Wi-Fi while USB is set to MTP/PTP.
+
+Over USB-C, Size and Detail start at **Quality**, and the app remembers them apart from the Wi-Fi
+settings. If you unplug the cable, Viewfinder notices at once and tries three times to reconnect,
+in case you plug it back in.
 
 ## The window
 
@@ -153,7 +179,8 @@ never appears beside the picture.
   it so the picture fills the window. A Record button appears in the top strip while it is
   hidden.
 - **Disconnect or quit:** ends live view and sends CloseSession so the camera frees its slot
-  straight away. It never stops a recording in progress.
+  straight away. Over USB-C there is no CloseSession: macOS keeps its own session with the camera
+  while the cable is in. It never stops a recording in progress.
 - **Connection log:** in the inspector and on the connect screen, with a copy button. Include it
   when reporting a problem.
 
@@ -191,7 +218,6 @@ inspector hidden.
 
 OpenZCine's post-production features are left out: playback, the media browser, Frame.io and
 streaming. So are the anamorphic de-squeeze and the mirror flip, which would move the AF boxes.
-USB-C is not supported either, because OpenCine's USB transport is iOS-only.
 
 ## Testing without a camera
 
@@ -221,7 +247,7 @@ dns-sd -R "Nikon ZR simulated" _ptp._tcp local 15740   # in a second terminal
 
 The simulator is written from OpenCine's protocol code and tests, not from a real camera, so it
 checks the app against what OpenCine expects. It can't find places where a real ZR differs. The
-screenshots above are of the simulator.
+screenshots above are of the simulator. It speaks PTP-IP only, so USB-C needs a real camera.
 
 ## Status and known issues
 
@@ -258,10 +284,16 @@ Version 0.1.0. It works, and it has been used with a real ZR, but it is young.
   view worked, and its settings read back. Rotation was checked on it: the body reported
   "vertical, grip down" and 90° turned the picture upright, which is what Auto picks. Recording
   and settings writes haven't been watched on the real body yet.
+- **USB-C on the real body (ZR firmware 1.11), two sessions, about 5½ minutes of live view:**
+  each connected about 20 s after the camera was plugged in. Live view ran at Quality, Auto
+  rotation followed the body between landscape and vertical, and pulling the cable was noticed at
+  once, followed by three reconnect tries. Live view stalled once (the camera answered deviceBusy
+  and the picture was back within a second); the second session ran 4 minutes without a stall.
+  Recording, settings writes and monitoring haven't been watched over USB-C yet.
 - **Monitoring hasn't been tried on the real body yet.** Signal Auto reads the movie tone
   properties that OpenCine already polls, but the simulator doesn't report them, so that part is
   untested. If the picture is N-Log and Auto still says Rec.709, pick N-Log by hand.
-- **Known issue on the real body:** live view restarts every 8 to 30 s, each time the camera
+- **Known issue on the real body (Wi-Fi):** live view restarts every 8 to 30 s, each time the camera
   answers a frame request with deviceBusy. OpenCine's live-view pump treats any error after
   start-up as a stall, so the picture freezes for 1.5 to 3.5 s while it restarts.
 - **Search uses its own Bonjour browser** (`BonjourCameraSearch.swift`), not OpenCine's.
@@ -279,6 +311,12 @@ pump, keep-alive and the command queue. The monitoring tools are OpenCine's too
 scope sampler). This repository adds the Mac shell: windows, controls, connection bookkeeping and
 drawing the scopes.
 
+Over USB-C, the same OpenCine session runs over `MacUSBCameraTransport.swift` instead of PTP-IP.
+OpenCine's own USB transport is iOS-only, so this file adapts it to macOS's ImageCaptureCore: it
+wraps each of OpenCine's commands in a PTP USB container with OpenCine's own encoder and sends it
+through `ICCameraDevice.requestSendPTPCommand`. It is derived from OpenCine's
+`USBCameraTransport.swift` (Apache-2.0), and its header lists the changes.
+
 | Path | What's in it |
 |---|---|
 | `Sources/ZRRemote/ZRRemoteApp.swift` | the app, its windows, menus and shortcuts |
@@ -288,6 +326,7 @@ drawing the scopes.
 | `Sources/ZRRemote/Monitoring.swift` | monitoring settings, LUTs, and the renderer that draws the assists |
 | `Sources/ZRRemote/ScopeViews.swift` | histogram, waveform, parade, vectorscope and the frame guides |
 | `Sources/ZRRemote/BonjourCameraSearch.swift` | Search, with a Bonjour browser that works on macOS |
+| `Sources/ZRRemote/MacUSBCameraTransport.swift` | USB-C: finds Nikon cameras on USB and carries OpenCine's session over ImageCaptureCore |
 | `Sources/ZRRemote/Theme.swift` | the app's colour and type roles, and its custom controls |
 | `Sources/ZRRemote/DesignTokens.swift` | generated from the design tokens; don't edit by hand |
 | `Tools/fake_zr.py`, `Tools/make_frames.swift` | the simulated camera and its test frames |

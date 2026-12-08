@@ -148,12 +148,16 @@ final class CameraController: ObservableObject {
     @Published private(set) var apertureOptions: [String] = []
     @Published var notice: String?
     @Published private(set) var log: [String] = []
+    /// Nikon cameras plugged into this Mac's USB ports.
+    @Published private(set) var usbCameras: [USBCameraEntry] = []
+    /// How the current (or last attempted) connection reaches the camera.
+    @Published private(set) var linkKind: CameraTransportKind = .ptpIP
     @Published var streamPreset: LiveViewStreamPreset =
         LiveViewStreamPreset(rawValue: UserDefaults.standard.string(forKey: "streamPreset") ?? "")
         ?? .balanced
     {
         didSet {
-            UserDefaults.standard.set(streamPreset.rawValue, forKey: "streamPreset")
+            UserDefaults.standard.set(streamPreset.rawValue, forKey: streamKey("streamPreset"))
             reconcileStreamSettings()
         }
     }
@@ -162,7 +166,7 @@ final class CameraController: ObservableObject {
         ?? .balanced
     {
         didSet {
-            UserDefaults.standard.set(qualityBias.rawValue, forKey: "qualityBias")
+            UserDefaults.standard.set(qualityBias.rawValue, forKey: streamKey("qualityBias"))
             reconcileStreamSettings()
         }
     }
@@ -193,6 +197,8 @@ final class CameraController: ObservableObject {
     private var runtime: NikonMonitorRuntime?
     private var connectTask: Task<Void, Never>?
     private var currentHost: String?
+    /// The USB camera's own name, for labels (its host key is an opaque device ID).
+    private var currentUSBName: String?
     private var userDisconnecting = false
     private var pairedHosts = Set(UserDefaults.standard.stringArray(forKey: "pairedHosts") ?? [])
 
@@ -221,11 +227,47 @@ final class CameraController: ObservableObject {
         PTPIPTransport.connectionLog = { line in
             Task { @MainActor in CameraController.shared.appendLog(line) }
         }
+        MacUSBCameraBrowser.shared.onLog = { line in
+            Task { @MainActor in CameraController.shared.appendLog(line) }
+        }
+        MacUSBCameraBrowser.shared.onChange = {
+            Task { @MainActor in CameraController.shared.refreshUSBCameras() }
+        }
     }
 
     var hasSession: Bool { session != nil || connectTask != nil }
     var isWorking: Bool { connectTask != nil }
-    var currentHostLabel: String { currentHost ?? manualHost }
+    var currentHostLabel: String {
+        if let currentHost, DiscoveredCamera.isUSBHostKey(currentHost) { return "USB-C" }
+        return currentHost ?? manualHost
+    }
+
+    /// The heading while a connection is being made.
+    var connectingTitle: String {
+        if let currentHost, DiscoveredCamera.isUSBHostKey(currentHost) {
+            return "Connecting to \(currentUSBName ?? "the camera") over USB-C"
+        }
+        return "Connecting to \(currentHostLabel)"
+    }
+
+    /// The defaults key for a stream setting. USB-C keeps its own pair, because a cable has room
+    /// for a bigger, finer picture than Wi-Fi at the same delay.
+    private func streamKey(_ base: String) -> String {
+        linkKind == .usb ? base + ".usb" : base
+    }
+
+    /// Loads the stream size and detail saved for the link in use. Over USB-C they start at
+    /// Quality, the largest picture the camera's live view offers.
+    private func loadStreamSettings() {
+        let defaults = UserDefaults.standard
+        let usb = linkKind == .usb
+        streamPreset =
+            LiveViewStreamPreset(rawValue: defaults.string(forKey: streamKey("streamPreset")) ?? "")
+            ?? (usb ? .quality : .balanced)
+        qualityBias =
+            LiveViewQualityBias(rawValue: defaults.string(forKey: streamKey("qualityBias")) ?? "")
+            ?? (usb ? .detail : .balanced)
+    }
 
     // MARK: Discovery
 
@@ -254,6 +296,8 @@ final class CameraController: ObservableObject {
         UserDefaults.standard.set(host, forKey: "lastHost")
         manualHost = host
         currentHost = host
+        currentUSBName = nil
+        linkKind = .ptpIP
         userDisconnecting = false
         notice = nil
         connectTask = Task { [weak self] in
@@ -267,6 +311,178 @@ final class CameraController: ObservableObject {
         connectTask?.cancel()
         connectTask = nil
         phase = .idle
+    }
+
+    /// Repeats the last connection the way it was made: over USB-C or to the same address.
+    func retryConnection() {
+        guard let currentHost, DiscoveredCamera.isUSBHostKey(currentHost) else {
+            connect(to: currentHost ?? manualHost)
+            return
+        }
+        let cameras = MacUSBCameraBrowser.shared.attachedCameras()
+        if let camera = cameras.first(where: { $0.id == currentHost }) ?? (cameras.count == 1 ? cameras.first : nil) {
+            connectUSB(camera)
+        } else {
+            phase = .failed(Self.usbUnpluggedMessage)
+        }
+    }
+
+    // MARK: USB-C
+
+    /// The same connection RED Control, ZineControl and Parallax Monitor make over a cable: the
+    /// camera's USB set to MTP/PTP, and the PTP remote-control session that otherwise runs over
+    /// Wi-Fi, carried by ImageCaptureCore instead. Recording works, unlike USB streaming.
+
+    static let usbUnpluggedMessage =
+        "No camera on USB-C. Plug the camera into this Mac with a USB-C data cable, set the camera's Network menu → USB to MTP/PTP, then connect."
+
+    /// Starts watching this Mac's USB ports for Nikon cameras. Call once the window is up.
+    func startUSBWatch() {
+        MacUSBCameraBrowser.shared.start()
+        refreshUSBCameras()
+    }
+
+    func refreshUSBCameras() {
+        usbCameras = MacUSBCameraBrowser.shared.attachedCameras()
+    }
+
+    func connectUSB(_ camera: USBCameraEntry) {
+        guard connectTask == nil, session == nil else { return }
+        currentHost = camera.id
+        currentUSBName = camera.name
+        linkKind = .usb
+        userDisconnecting = false
+        notice = nil
+        connectTask = Task { [weak self] in
+            await self?.runUSBConnect(hostKey: camera.id)
+            self?.connectTask = nil
+        }
+    }
+
+    private func runUSBConnect(hostKey: String) async {
+        phase = .connecting(usbProgressMessage(hostKey: hostKey))
+        do {
+            let session = try await openUSBSession(hostKey: hostKey)
+            if Task.isCancelled || userDisconnecting {
+                await session.shutdown()
+                phase = .idle
+                return
+            }
+            attach(session, host: hostKey)
+        } catch is CancellationError {
+            phase = .idle
+        } catch {
+            guard !userDisconnecting else {
+                phase = .idle
+                return
+            }
+            appendLog("usb connect failed: \(describe(error))")
+            phase = .failed(usbFailureMessage(error))
+        }
+    }
+
+    /// Opens a remote-control session over USB-C: ImageCaptureCore's session first, then
+    /// OpenCine's handshake on top of it, with no pairing (a cable needs none). A first attempt
+    /// that fails on a session left over from an earlier connect is retried once on a fresh
+    /// session, as OpenCine's iPhone app does.
+    private func openUSBSession(hostKey: String) async throws -> NativeCameraSession {
+        let diagnostics: @Sendable (String) -> Void = { line in
+            Task { @MainActor in CameraController.shared.appendLog(line) }
+        }
+        let progress = Task { [weak self] in
+            while !Task.isCancelled {
+                if let self, case .connecting = self.phase {
+                    self.phase = .connecting(self.usbProgressMessage(hostKey: hostKey))
+                }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+        defer { progress.cancel() }
+        var attempt = 0
+        while true {
+            guard let device = MacUSBCameraBrowser.shared.device(forHostKey: hostKey) else {
+                throw USBLinkError.unplugged
+            }
+            let transport = MacUSBCameraTransport(device: device)
+            do {
+                try await transport.open(recycleFirst: attempt > 0)
+                return try await NativeCameraSession.establish(
+                    transport: transport, host: hostKey, cameraName: device.name,
+                    requestPairing: false, onEstablishmentDiagnostic: diagnostics)
+            } catch {
+                transport.close()
+                attempt += 1
+                guard attempt < 2, !Task.isCancelled, !(error is CancellationError) else {
+                    throw error
+                }
+                appendLog("usb: trying again on a fresh session after: \(describe(error))")
+            }
+        }
+    }
+
+    private func usbProgressMessage(hostKey: String) -> String {
+        guard
+            let camera = MacUSBCameraBrowser.shared.attachedCameras().first(where: { $0.id == hostKey })
+        else { return "Waiting for the camera…" }
+        if (1...99).contains(camera.cardScanPercent) {
+            return "macOS is reading the camera's memory card (\(camera.cardScanPercent)%). It does this once each time the cable goes in; a full card takes longest."
+        }
+        return camera.sessionReady ? "Starting remote control…" : "Opening the camera…"
+    }
+
+    private func usbFailureMessage(_ error: Error) -> String {
+        if error is USBLinkError { return Self.usbUnpluggedMessage }
+        if NativeCameraSession.isBusyEstablishFailure(error) {
+            return "The camera is connected to another device (a phone or another computer). Disconnect it there, then try again."
+        }
+        if let sessionError = error as? NativeCameraSessionError {
+            switch sessionError {
+            case .timeout:
+                return "The camera didn't answer over USB-C. Check that its Network menu → USB is set to MTP/PTP (not USB streaming or iPhone), quit Photos or Image Capture if either opened, then try again. (\(describe(error)))"
+            case .connectionClosed:
+                return "The USB-C connection closed. Use a data cable (not a charge-only one), plug it in firmly, then try again."
+            default:
+                break
+            }
+        }
+        return "Couldn't control the camera over USB-C: \(describe(error)). Check that the camera's Network menu → USB is set to MTP/PTP, then try again."
+    }
+
+    private func reconnectUSB(hostKey: String, reason: String) async {
+        for attempt in 1...3 {
+            guard !Task.isCancelled, !userDisconnecting else { return }
+            phase = .reconnecting(
+                "Lost the camera on USB-C (\(reason)). Reconnecting, attempt \(attempt) of 3…")
+            try? await Task.sleep(for: .seconds(Double(attempt) * 2))
+            guard !Task.isCancelled, !userDisconnecting else { return }
+            // A camera plugged back in can return under a new device ID; take it if it's the
+            // only Nikon on the bus.
+            let cameras = MacUSBCameraBrowser.shared.attachedCameras()
+            guard
+                let key = cameras.contains(where: { $0.id == hostKey })
+                    ? hostKey : (cameras.count == 1 ? cameras.first?.id : nil)
+            else {
+                appendLog("usb reconnect \(attempt): no camera plugged in")
+                continue
+            }
+            do {
+                let session = try await openUSBSession(hostKey: key)
+                guard !Task.isCancelled, !userDisconnecting else {
+                    await session.shutdown()
+                    return
+                }
+                currentHost = key
+                resetCameraState()
+                attach(session, host: key)
+                return
+            } catch {
+                appendLog("usb reconnect \(attempt) failed: \(describe(error))")
+            }
+        }
+        guard !userDisconnecting else { return }
+        resetCameraState()
+        phase = .failed(
+            "Lost the camera on USB-C (\(reason)) and couldn't reconnect. Check the cable, then connect again.")
     }
 
     /// Forgets that this Mac was paired with `host`, so the next connect starts the camera's
@@ -417,9 +633,12 @@ final class CameraController: ObservableObject {
     private func attach(_ session: NativeCameraSession, host: String) {
         self.session = session
         identity = session.identity
-        rememberPairing(host)
+        linkKind = session.transportKind
+        loadStreamSettings()
+        if session.transportKind != .usb { rememberPairing(host) }
         appendLog(
-            "connected: \(session.identity.manufacturer) \(session.identity.model) "
+            "connected over \(session.transportKind == .usb ? "USB-C" : "Wi-Fi"): "
+                + "\(session.identity.manufacturer) \(session.identity.model) "
                 + "fw \(session.identity.deviceVersion) [\(session.identity.establishmentSummary)]")
 
         let runtime = NikonMonitorRuntime(link: session)
@@ -557,6 +776,10 @@ final class CameraController: ObservableObject {
     }
 
     private func reconnect(host: String, reason: String) async {
+        if DiscoveredCamera.isUSBHostKey(host) {
+            await reconnectUSB(hostKey: host, reason: reason)
+            return
+        }
         for attempt in 1...3 {
             guard !Task.isCancelled, !userDisconnecting else { return }
             phase = .reconnecting("Lost the camera (\(reason)). Reconnecting, attempt \(attempt) of 3…")
@@ -1057,5 +1280,16 @@ final class CameraController: ObservableObject {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(
             source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+    }
+}
+
+/// A USB connect that can't start.
+enum USBLinkError: LocalizedError {
+    case unplugged
+
+    var errorDescription: String? {
+        switch self {
+        case .unplugged: "The camera isn't plugged in."
+        }
     }
 }

@@ -1,0 +1,14 @@
+Viewfinder
+Copyright 2026 Viewfinder contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes OpenCine (https://github.com/erik-sutton95/OpenCine),
+Copyright 2026 Erik Sutton and OpenCine contributors, licensed under the Apache License,
+Version 2.0. It is vendored unmodified in Vendor/OpenCine at revision
+80247e711f82520f64fb2d35420eba78ca353268. Its notices, including the third-party software it
+carries, are in Vendor/OpenCine/NOTICE and Vendor/OpenCine/THIRD-PARTY-NOTICES.md. The built app
+carries OpenCine's LICENSE and NOTICE in Contents/Resources.
+
+Nikon, Nikon Z and ZR are trademarks of Nikon Corporation. Viewfinder is an independent project
+and is not affiliated with, endorsed by or supported by Nikon.

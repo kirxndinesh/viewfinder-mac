@@ -1,0 +1,817 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenDesigner · Palette</title>
+<!--
+OpenDesigner visual template: Palette. Ramps, contrast checks and brand-color candidates (stages 07-09).
+Three voices: an option's "label" and "note" are plain; optional "short" shows the one-line
+"Designers: X · Code: Y" pointer, and optional "more" holds the full designer and engineer notes (tooltip).
+Feed it JSON in one of three ways: replace the contents of <script id="od-data">, set window.OD_DATA before the
+last script runs, or open the file with #data=<url-encoded JSON>. The sample payload below documents every field.
+"Copy my choice" produces OD: lines (grammar in references/rules.md): OD:<action> <target>=<value> <status>.
+No network requests, no dependencies. The shared chrome is repeated in every template on purpose so each file stands alone.
+-->
+<style>:root{--c-bg:#f6f6f7;--c-surface:#fff;--c-fg:#18181b;--c-muted:#585862;--c-border:#dcdce1;--c-strong:#18181b;--c-on-strong:#fff;--c-ok:#166534;--c-bad:#b42318;--r:8px;--font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--c-bg:#111113;--c-surface:#19191c;--c-fg:#ececef;--c-muted:#a3a3ad;--c-border:#303036;--c-strong:#ececef;--c-on-strong:#111113;--c-ok:#4ade80;--c-bad:#f97066;color-scheme:dark}}
+:root[data-theme=dark]{--c-bg:#111113;--c-surface:#19191c;--c-fg:#ececef;--c-muted:#a3a3ad;--c-border:#303036;--c-strong:#ececef;--c-on-strong:#111113;--c-ok:#4ade80;--c-bad:#f97066;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--c-bg);color:var(--c-fg);font:14px/1.5 var(--font)}
+h1{font-size:16px;margin:0;font-weight:600}h2{font-size:13px;margin:0 0 8px;font-weight:600;color:var(--c-muted);text-transform:uppercase;letter-spacing:.04em}
+.od-h{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--c-border);background:var(--c-surface)}
+.sub{color:var(--c-muted);font-size:13px;margin:4px 0 0;max-width:72ch}
+main{max-width:1120px;margin:0 auto;padding:20px;display:grid;gap:24px}
+.opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;border:0;padding:0;margin:0;min-width:0}
+.opt{position:relative;display:flex;flex-direction:column;gap:4px;border:1px solid var(--c-border);background:var(--c-surface);border-radius:var(--r);padding:12px;cursor:pointer;min-height:44px}
+.opt input{position:absolute;opacity:0;width:1px;height:1px}
+.opt:has(input:checked){border-color:var(--c-strong);box-shadow:inset 0 0 0 1px var(--c-strong)}
+.opt:has(input:focus-visible){outline:2px solid var(--c-strong);outline-offset:2px}
+.opt-t{font-weight:600}.opt-n{color:var(--c-muted);font-size:13px}
+.rec{display:inline-block;margin-left:6px;font:600 11px var(--font);padding:1px 6px;border:1px solid var(--c-border);border-radius:99px;color:var(--c-muted);vertical-align:1px}
+.specimen{position:relative;border:1px solid var(--c-border);border-radius:var(--r);background:var(--s-bg,var(--c-surface));color:var(--s-fg,var(--c-fg));padding:30px 16px 16px;overflow-x:auto}
+.specimen::before{content:attr(data-label);position:absolute;top:8px;left:12px;font:11px var(--mono);color:inherit;opacity:.6}
+.kv{font:12px/1.4 var(--mono);color:var(--c-muted)}.num{font-family:var(--mono);text-align:right}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.lbl{min-width:84px;color:var(--c-muted);font-size:13px}
+button{font:inherit;min-height:44px;padding:0 14px;border-radius:var(--r);border:1px solid var(--c-border);background:var(--c-surface);color:var(--c-fg);cursor:pointer}
+button.primary{background:var(--c-strong);color:var(--c-on-strong);border-color:var(--c-strong);font-weight:600}
+:focus-visible{outline:2px solid var(--c-strong);outline-offset:2px}
+input[type=text],input[type=number]{font:inherit;min-height:44px;padding:0 10px;border:1px solid var(--c-border);border-radius:var(--r);background:var(--c-surface);color:var(--c-fg)}
+input[type=range]{min-height:44px;accent-color:var(--c-strong);flex:1 1 120px;min-width:0}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--c-border);border-radius:var(--r);overflow:hidden;background:var(--c-surface)}
+.seg button{border:0;border-radius:0;border-right:1px solid var(--c-border)}.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--c-strong);color:var(--c-on-strong)}
+.tbl{border-collapse:collapse;width:100%;font-size:13px}.tbl th,.tbl td{border-bottom:1px solid var(--c-border);padding:8px;text-align:left}.tbl th{color:var(--c-muted);font-weight:600}
+.ok{color:var(--c-ok);font-weight:600}.bad{color:var(--c-bad);font-weight:600}
+.od-f{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 20px;background:var(--c-surface);border-top:1px solid var(--c-border)}
+.od-f label{display:inline-flex;gap:6px;align-items:center;min-height:44px}
+.od-out{flex:1 1 320px;min-height:44px;font:12px/1.4 var(--mono);padding:8px;border:1px solid var(--c-border);border-radius:var(--r);background:var(--c-bg);color:var(--c-fg);resize:vertical}
+input[type=radio],input[type=checkbox]{accent-color:var(--c-strong);width:18px;height:18px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ramp{display:grid;grid-template-columns:84px 1fr;gap:8px;align-items:start;margin-bottom:14px}
+.ramp-n{font:600 12px var(--mono);padding-top:8px}
+.sw{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(12,minmax(44px,1fr));gap:4px}
+.sw li{display:flex;flex-direction:column;gap:2px}.chip{display:block;height:44px;border-radius:6px;box-shadow:inset 0 0 0 1px rgba(128,128,128,.25)}
+.sw .kv{font-size:10px;color:inherit;opacity:.75}
+@media (max-width:720px){.sw{grid-template-columns:repeat(6,minmax(44px,1fr))}.ramp{grid-template-columns:1fr}}
+.pair{display:inline-block;padding:4px 10px;border-radius:6px;font-weight:500}
+.edge{display:inline-block;width:44px;height:18px;border:2px solid;border-radius:4px;vertical-align:middle}
+.dots{display:flex;gap:3px;margin-top:4px}.dots i{width:18px;height:18px;border-radius:4px;display:block;box-shadow:inset 0 0 0 1px rgba(128,128,128,.25)}
+</style>
+</head>
+<body>
+<header class="od-h"><div><h1 id="t"></h1><p class="sub" id="st"></p></div><div class="seg" id="theme" role="group" aria-label="Color mode"></div></header>
+<main>
+<fieldset class="opts" id="opts"></fieldset>
+<section aria-labelledby="h-r"><h2 id="h-r">Shades (color ramps) <span class="kv" id="ml"></span></h2><div id="ramps" class="specimen" data-label="your palette"></div></section>
+<section aria-labelledby="h-p"><h2 id="h-p">Easy to read? Contrast checks (WCAG 2, never rounded up)</h2>
+<table class="tbl" id="pairs"><thead><tr><th scope="col">Pair</th><th scope="col">Sample</th><th scope="col" class="num">Ratio</th><th scope="col" class="num">Needs</th><th scope="col">Result</th></tr></thead><tbody></tbody></table></section>
+<section id="cs" aria-labelledby="h-c" hidden><h2 id="h-c">Your own color</h2>
+<div class="row"><label class="row">Brand color <input type="color" id="cc"></label><input type="text" id="ct" size="9" aria-label="Hex value" placeholder="#RRGGBB"><button type="button" id="cu">Use this color</button><span class="kv" id="ci"></span></div></section>
+</main>
+<footer class="od-f">
+<label><input type="checkbox" id="lock"> Lock this decision</label>
+<label>Note <input type="text" id="note" placeholder="optional reason" size="24"></label>
+<textarea id="out" class="od-out" rows="2" readonly aria-label="Your choice as OD lines"></textarea>
+<button type="button" class="primary" id="copy">Copy my choice</button>
+<span id="live" class="kv" role="status" aria-live="polite"></span>
+</footer>
+<script type="application/json" id="od-data">
+{
+ "question": "Q-color-03",
+ "recommended": "tonal",
+ "generatedBy": "engine.py show palette (OpenDesigner engine 0.3.1); real values from Viewfinder's state",
+ "title": "Viewfinder: how colorful",
+ "subtitle": "Each option is your palette, built for real. The shades go from light to dark; the number under each is its contrast with the first shade. The table below checks the pairs people read most; engine.py validate checks every pair. Your earlier answers fix density, so the options differ in the rest.",
+ "options": [
+  {
+   "value": "tonal",
+   "label": "Tonal, low to medium color",
+   "note": "calm color, 1 accent; your brand color exactly on buttons",
+   "ramps": [
+    {
+     "name": "accent",
+     "light": [
+      "#fffcfa",
+      "#faf3ee",
+      "#f8e9de",
+      "#f6dfcd",
+      "#f4d5bc",
+      "#f2cbab",
+      "#f0c09a",
+      "#b37947",
+      "#d9822b",
+      "#e09450",
+      "#945513",
+      "#4b2d12"
+     ],
+     "dark": [
+      "#1c1714",
+      "#261e19",
+      "#332519",
+      "#402b19",
+      "#4e3118",
+      "#5c3716",
+      "#6c3d0c",
+      "#b57235",
+      "#d9822b",
+      "#e3924a",
+      "#e79b5a",
+      "#edd1ba"
+     ]
+    },
+    {
+     "name": "neutral",
+     "light": [
+      "#fdfdfd",
+      "#f4f4f4",
+      "#ebebeb",
+      "#e3e3e3",
+      "#dadada",
+      "#d2d2d2",
+      "#c9c9c9",
+      "#868686",
+      "#757575",
+      "#646464",
+      "#575757",
+      "#242424"
+     ],
+     "dark": [
+      "#151515",
+      "#1d1d1d",
+      "#252525",
+      "#2d2d2d",
+      "#363636",
+      "#3f3f3f",
+      "#484848",
+      "#808080",
+      "#828282",
+      "#959595",
+      "#ababab",
+      "#e9e9e9"
+     ]
+    }
+   ],
+   "pairs": [
+    {
+     "label": "Body text on the page",
+     "fg": {
+      "light": "#242424",
+      "dark": "#e9e9e9"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text"
+    },
+    {
+     "label": "Muted text on the page",
+     "fg": {
+      "light": "#575757",
+      "dark": "#ababab"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text"
+    },
+    {
+     "label": "Link on the page",
+     "fg": {
+      "light": "#945513",
+      "dark": "#e79b5a"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text",
+     "sample": "Read more"
+    },
+    {
+     "label": "Label on the main button",
+     "fg": {
+      "light": "#242424",
+      "dark": "#151515"
+     },
+     "bg": {
+      "light": "#d9822b",
+      "dark": "#d9822b"
+     },
+     "min": 4.5,
+     "kind": "text",
+     "sample": "Save"
+    },
+    {
+     "label": "Error text on the page",
+     "fg": {
+      "light": "#9c332d",
+      "dark": "#f69085"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text",
+     "sample": "Try again"
+    },
+    {
+     "label": "Input border",
+     "fg": {
+      "light": "#868686",
+      "dark": "#808080"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 3.0,
+     "kind": "edge"
+    }
+   ]
+  },
+  {
+   "value": "vivid",
+   "label": "Vivid",
+   "note": "the strongest color, 3 accents; your brand color exactly on buttons",
+   "ramps": [
+    {
+     "name": "accent",
+     "light": [
+      "#fffcfa",
+      "#fbf3ec",
+      "#fbe8da",
+      "#fbdec7",
+      "#fad3b4",
+      "#fac8a1",
+      "#f9be8d",
+      "#bd7530",
+      "#d9822b",
+      "#ed8e2d",
+      "#975300",
+      "#502b04"
+     ],
+     "dark": [
+      "#1d1712",
+      "#271e17",
+      "#362414",
+      "#442911",
+      "#532f0c",
+      "#623402",
+      "#6e3b00",
+      "#c16d07",
+      "#d9822b",
+      "#f18c1d",
+      "#f4963b",
+      "#f2cfb4"
+     ]
+    },
+    {
+     "name": "accent2",
+     "light": [
+      "#fcfdf9",
+      "#f2f5ec",
+      "#e8eedb",
+      "#dee6c9",
+      "#d4dfb6",
+      "#cad8a4",
+      "#c0d191",
+      "#7b8e39",
+      "#697e00",
+      "#5f7200",
+      "#4d5d00",
+      "#2e3809"
+     ],
+     "dark": [
+      "#171914",
+      "#1e2019",
+      "#252919",
+      "#2c321a",
+      "#333b1a",
+      "#3a4419",
+      "#414d13",
+      "#77893b",
+      "#788c2c",
+      "#84993b",
+      "#a0b55f",
+      "#d1d9bc"
+     ]
+    },
+    {
+     "name": "neutral",
+     "light": [
+      "#fdfdfd",
+      "#f4f4f4",
+      "#ebebeb",
+      "#e3e3e3",
+      "#dadada",
+      "#d2d2d2",
+      "#c9c9c9",
+      "#868686",
+      "#757575",
+      "#646464",
+      "#575757",
+      "#242424"
+     ],
+     "dark": [
+      "#151515",
+      "#1d1d1d",
+      "#252525",
+      "#2d2d2d",
+      "#363636",
+      "#3f3f3f",
+      "#484848",
+      "#808080",
+      "#828282",
+      "#959595",
+      "#ababab",
+      "#e9e9e9"
+     ]
+    }
+   ],
+   "pairs": [
+    {
+     "label": "Body text on the page",
+     "fg": {
+      "light": "#242424",
+      "dark": "#e9e9e9"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text"
+    },
+    {
+     "label": "Muted text on the page",
+     "fg": {
+      "light": "#575757",
+      "dark": "#ababab"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text"
+    },
+    {
+     "label": "Link on the page",
+     "fg": {
+      "light": "#975300",
+      "dark": "#f4963b"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text",
+     "sample": "Read more"
+    },
+    {
+     "label": "Label on the main button",
+     "fg": {
+      "light": "#242424",
+      "dark": "#151515"
+     },
+     "bg": {
+      "light": "#d9822b",
+      "dark": "#d9822b"
+     },
+     "min": 4.5,
+     "kind": "text",
+     "sample": "Save"
+    },
+    {
+     "label": "Error text on the page",
+     "fg": {
+      "light": "#a82321",
+      "dark": "#ff8c80"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text",
+     "sample": "Try again"
+    },
+    {
+     "label": "Input border",
+     "fg": {
+      "light": "#868686",
+      "dark": "#808080"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 3.0,
+     "kind": "edge"
+    }
+   ]
+  },
+  {
+   "value": "monochrome",
+   "label": "All gray or nearly gray",
+   "note": "almost no color, 1 accent; your brand color exactly on buttons",
+   "ramps": [
+    {
+     "name": "accent",
+     "light": [
+      "#fdfdfc",
+      "#f4f4f4",
+      "#ecebea",
+      "#e4e2e1",
+      "#dcdad8",
+      "#d4d1cf",
+      "#ccc9c6",
+      "#898582",
+      "#d9822b",
+      "#a9a4a0",
+      "#676360",
+      "#353332"
+     ],
+     "dark": [
+      "#181818",
+      "#20201f",
+      "#282726",
+      "#302f2e",
+      "#393735",
+      "#423f3d",
+      "#4b4845",
+      "#85817d",
+      "#d9822b",
+      "#a9a4a0",
+      "#b0aba7",
+      "#d7d5d4"
+     ]
+    },
+    {
+     "name": "neutral",
+     "light": [
+      "#fdfdfd",
+      "#f4f4f4",
+      "#ebebeb",
+      "#e3e3e3",
+      "#dadada",
+      "#d2d2d2",
+      "#c9c9c9",
+      "#868686",
+      "#757575",
+      "#646464",
+      "#575757",
+      "#242424"
+     ],
+     "dark": [
+      "#151515",
+      "#1d1d1d",
+      "#252525",
+      "#2d2d2d",
+      "#363636",
+      "#3f3f3f",
+      "#484848",
+      "#808080",
+      "#828282",
+      "#959595",
+      "#ababab",
+      "#e9e9e9"
+     ]
+    }
+   ],
+   "pairs": [
+    {
+     "label": "Body text on the page",
+     "fg": {
+      "light": "#242424",
+      "dark": "#e9e9e9"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text"
+    },
+    {
+     "label": "Muted text on the page",
+     "fg": {
+      "light": "#575757",
+      "dark": "#ababab"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text"
+    },
+    {
+     "label": "Link on the page",
+     "fg": {
+      "light": "#676360",
+      "dark": "#b0aba7"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text",
+     "sample": "Read more"
+    },
+    {
+     "label": "Label on the main button",
+     "fg": {
+      "light": "#ffffff",
+      "dark": "#151515"
+     },
+     "bg": {
+      "light": "#242424",
+      "dark": "#e9e9e9"
+     },
+     "min": 4.5,
+     "kind": "text",
+     "sample": "Save"
+    },
+    {
+     "label": "Error text on the page",
+     "fg": {
+      "light": "#8d4039",
+      "dark": "#e6988f"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text",
+     "sample": "Try again"
+    },
+    {
+     "label": "Input border",
+     "fg": {
+      "light": "#868686",
+      "dark": "#808080"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 3.0,
+     "kind": "edge"
+    }
+   ]
+  },
+  {
+   "value": "expressive",
+   "label": "Hues turned away from the source color (Material Expressive)",
+   "note": "strong color, 3 accents; your brand color exactly on buttons",
+   "ramps": [
+    {
+     "name": "accent",
+     "light": [
+      "#fffcfa",
+      "#faf3ee",
+      "#f8e9de",
+      "#f6dfcd",
+      "#f4d5bc",
+      "#f2cbab",
+      "#f0c09a",
+      "#b37947",
+      "#d9822b",
+      "#e09450",
+      "#945513",
+      "#4b2d12"
+     ],
+     "dark": [
+      "#1c1714",
+      "#261e19",
+      "#332519",
+      "#402b19",
+      "#4e3118",
+      "#5c3716",
+      "#6c3d0c",
+      "#b57235",
+      "#d9822b",
+      "#e3924a",
+      "#e79b5a",
+      "#edd1ba"
+     ]
+    },
+    {
+     "name": "accent2",
+     "light": [
+      "#fcfdfa",
+      "#f3f5ef",
+      "#e9ede2",
+      "#e0e5d3",
+      "#d6ddc5",
+      "#cdd6b7",
+      "#c3cea9",
+      "#7f8b5d",
+      "#6d7c3d",
+      "#627035",
+      "#505c29",
+      "#30361f"
+     ],
+     "dark": [
+      "#181916",
+      "#1f201c",
+      "#26281f",
+      "#2d3123",
+      "#343927",
+      "#3c422b",
+      "#444b2d",
+      "#7a865b",
+      "#7c8957",
+      "#899663",
+      "#a4b181",
+      "#d3d8c6"
+     ]
+    },
+    {
+     "name": "neutral",
+     "light": [
+      "#fdfdfd",
+      "#f4f4f4",
+      "#ebebeb",
+      "#e3e3e3",
+      "#dadada",
+      "#d2d2d2",
+      "#c9c9c9",
+      "#868686",
+      "#757575",
+      "#646464",
+      "#575757",
+      "#242424"
+     ],
+     "dark": [
+      "#151515",
+      "#1d1d1d",
+      "#252525",
+      "#2d2d2d",
+      "#363636",
+      "#3f3f3f",
+      "#484848",
+      "#808080",
+      "#828282",
+      "#959595",
+      "#ababab",
+      "#e9e9e9"
+     ]
+    }
+   ],
+   "pairs": [
+    {
+     "label": "Body text on the page",
+     "fg": {
+      "light": "#242424",
+      "dark": "#e9e9e9"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text"
+    },
+    {
+     "label": "Muted text on the page",
+     "fg": {
+      "light": "#575757",
+      "dark": "#ababab"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text"
+    },
+    {
+     "label": "Link on the page",
+     "fg": {
+      "light": "#945513",
+      "dark": "#e79b5a"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text",
+     "sample": "Read more"
+    },
+    {
+     "label": "Label on the main button",
+     "fg": {
+      "light": "#242424",
+      "dark": "#151515"
+     },
+     "bg": {
+      "light": "#d9822b",
+      "dark": "#d9822b"
+     },
+     "min": 4.5,
+     "kind": "text",
+     "sample": "Save"
+    },
+    {
+     "label": "Error text on the page",
+     "fg": {
+      "light": "#9c332d",
+      "dark": "#f69085"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 4.5,
+     "kind": "text",
+     "sample": "Try again"
+    },
+    {
+     "label": "Input border",
+     "fg": {
+      "light": "#868686",
+      "dark": "#808080"
+     },
+     "bg": {
+      "light": "#fdfdfd",
+      "dark": "#1d1d1d"
+     },
+     "min": 3.0,
+     "kind": "edge"
+    }
+   ]
+  }
+ ]
+}
+</script>
+<script>
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function loadData(){let d={};try{d=JSON.parse($('#od-data').textContent)}catch(e){}
+ if(window.OD_DATA)d=window.OD_DATA;const m=location.hash.match(/[#&]data=([^&]+)/);
+ if(m){try{d=JSON.parse(decodeURIComponent(m[1]))}catch(e){console.warn('OpenDesigner: #data is not valid JSON')}}return d}
+const D=loadData();
+const OD={sel:null,extra:null,draw:()=>{}};
+// OD: line grammar (spec 3.7, DC-L18-07): OD:set <path>=<json-value> [--why "reason"], OD:lock <path>
+function fmtv(v){return typeof v==='number'||typeof v==='boolean'?String(v):JSON.stringify(String(v))}
+function fill(tpl,v){return tpl.replace('{v}',fmtv(v))}
+function lines(){let L=[];const o=OD.sel;
+ if(o){if(o.od)L=[].concat(o.od);else if(D.question)L=['OD:set '+D.question+'='+fmtv(o.value)];else if(D.path)L=['OD:set '+D.path+'='+fmtv(o.value)]}
+ if(OD.extra)L=L.concat(OD.extra());
+ const why=[$('#note').value.trim()].concat(OD.why?OD.why():[]).filter(Boolean).join('; ');
+ L=L.map(x=>why&&/^OD:set /.test(x)&&x.indexOf(' --why ')<0?x+' --why '+JSON.stringify(why):x);
+ if($('#lock').checked)L=L.concat(L.filter(x=>/^OD:set /.test(x)).map(x=>'OD:lock '+x.slice(7).split('=')[0]));
+ return L}
+function update(){OD.draw();$('#out').value=lines().join('\n')||'(nothing chosen yet)'}
+async function copy(){const t=$('#out').value;let ok=false;
+ try{await navigator.clipboard.writeText(t);ok=true}catch(e){$('#out').select();try{ok=document.execCommand('copy')}catch(_){}}
+ $('#live').textContent=ok?'Copied. Paste it into the chat.':'Select the text and copy it by hand.'}
+function mode(){const t=document.documentElement.dataset.theme;return t==='light'||t==='dark'?t:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}
+function lum(h){h=h.replace('#','');if(h.length===3)h=h.split('').map(c=>c+c).join('');
+ const c=[0,2,4].map(i=>parseInt(h.substr(i,2),16)/255).map(v=>v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4));return .2126*c[0]+.7152*c[1]+.0722*c[2]}
+function ratio(a,b){const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)}
+function fix(r){return (Math.floor(r*100)/100).toFixed(2)} // WCAG: no rounding up
+function band(bands,v){for(const b of bands)if(v>=b[0]&&v<=b[1])return b[2];return bands[bands.length-1][2]}
+function seg(el,values,cur,onPick,fmt=String){el.innerHTML=values.map(v=>'<button type="button" aria-pressed="'+(v==cur)+'" data-v="'+esc(v)+'">'+esc(fmt(v))+'</button>').join('');
+ el.onclick=e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));onPick(b.dataset.v)}}
+function mountOptions(inner){const box=$('#opts');const opts=D.options||[];
+ box.innerHTML='<legend class="vh">'+esc(D.title||'Options')+'</legend>'+opts.map((o,i)=>'<label class="opt"'+(o.more?' title="'+esc(o.more)+'"':'')+'><input type="radio" name="opt" value="'+i+'"><span class="opt-t">'+esc(o.label||o.value)+(o.value==D.recommended?'<span class="rec">Recommended</span>':'')+'</span>'+(o.note?'<span class="opt-n">'+esc(o.note)+'</span>':'')+(o.short?'<span class="kv">'+esc(o.short)+'</span>':'')+(inner?inner(o):'')+'</label>').join('');
+ box.onchange=e=>{if(e.target.name==='opt'){OD.sel=opts[+e.target.value];if(OD.onPick)OD.onPick(OD.sel);update()}};
+ const i=Math.max(0,opts.findIndex(o=>o.value==D.recommended));const r=box.querySelector('input[value="'+i+'"]');if(r){r.checked=true;OD.sel=opts[i]}}
+function boot(){$('#t').textContent=D.title||document.title;$('#st').textContent=D.subtitle||'';
+ seg($('#theme'),['auto','light','dark'],'auto',v=>{if(v==='auto')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=v;update()},v=>v[0].toUpperCase()+v.slice(1));
+ matchMedia('(prefers-color-scheme: dark)').addEventListener('change',update);
+ $('#copy').onclick=copy;$('#lock').onchange=update;$('#note').oninput=update;update()}
+function res(ref,m){if(ref&&typeof ref==='object')ref=ref[m]||ref.light;if(/^#/.test(ref))return ref;const [n,s]=String(ref).split('.');const r=((OD.sel||{}).ramps||[]).find(x=>x.name===n);return r?(r[m]||r.light)[+s-1]:null}
+OD.draw=()=>{const m=mode(),o=OD.sel;$('#ml').textContent='('+m+')';const box=$('#ramps');
+ if(!o||!o.ramps){box.innerHTML='<p class="kv">Your own color: the engine makes its shades after you paste the line back.</p>'}
+ else box.innerHTML=o.ramps.map(r=>{const st=r[m]||r.light,bg=st[0];return '<div class="ramp"><div class="ramp-n">'+esc(r.name)+'</div><ol class="sw">'+st.map((h,i)=>{const c=ratio(h,bg);
+  return '<li><span class="chip" style="background:'+h+'" role="img" aria-label="'+esc(r.name)+' step '+(i+1)+', '+h+', '+fix(c)+' to 1 on step 1"></span><span class="kv">'+(i+1)+'</span><span class="kv">'+h+'</span><span class="kv">'+fix(c)+'</span></li>'}).join('')+'</ol></div>'}).join('');
+ const n=(o&&o.ramps&&o.ramps.find(r=>r.name==='neutral'))||null;box.style.setProperty('--s-bg',n?(n[m]||n.light)[0]:'');box.style.setProperty('--s-fg',n?(n[m]||n.light)[11]:'');
+ $('#pairs tbody').innerHTML=((o&&o.pairs)||D.pairs||[]).map(p=>{const f=res(p.fg,m),b=res(p.bg,m);if(!f||!b)return '';const c=ratio(f,b);let ok=c>=p.min,how='';
+  const i=p.inner&&res(p.inner,m);if(!ok&&i&&ratio(i,b)>=3&&ratio(i,f)>=3){ok=true;how=' (two-tone ring)'} // the same rule as engine.py validate
+  const edge=p.kind==='edge'||p.sample==='border';
+  return '<tr><td>'+esc(p.label)+'</td><td><span class="pair" style="'+(edge?'':'color:'+f+';')+'background:'+b+'">'+(edge?'<span class="edge" style="border-color:'+f+'" role="img" aria-label="'+esc(p.label)+', '+f+' on '+b+'"></span>':'Aa '+esc(p.sample||'Sample text'))+'</span></td><td class="num">'+fix(c)+':1</td><td class="num">'+p.min+':1</td><td class="'+(ok?'ok':'bad')+'">'+(ok?'Pass':'Fail')+how+'</td></tr>'}).join('')};
+if(D.custom){$('#cs').hidden=false;const cc=$('#cc'),ct=$('#ct');let hex=D.custom.value||'#0F766E';cc.value=hex;ct.value=hex;
+ const info=h=>{$('#ci').textContent='white text '+fix(ratio(h,'#ffffff'))+':1, black text '+fix(ratio(h,'#000000'))+':1'};info(hex);
+ cc.oninput=()=>{ct.value=cc.value;info(cc.value)};ct.oninput=()=>{if(/^#[0-9a-f]{6}$/i.test(ct.value)){cc.value=ct.value;info(ct.value)}};
+ $('#cu').onclick=()=>{hex=cc.value.toUpperCase();OD.sel=null;document.querySelectorAll('#opts input').forEach(i=>i.checked=false);OD.extra=()=>[fill(D.custom.line,hex)];update()};
+ OD.onPick=()=>{OD.extra=null}}
+mountOptions(o=>o.ramps?'<span class="dots">'+o.ramps.map(r=>'<i style="background:'+r.light[8]+'"></i>').join('')+'</span>':'');boot();
+</script>
+</body>
+</html>

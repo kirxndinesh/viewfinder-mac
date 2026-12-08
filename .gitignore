@@ -1,0 +1,18 @@
+# Swift Package Manager and the built app (anchored, so opendesigner/build/ stays)
+/.build/
+/build/
+/.swiftpm/
+
+# Xcode, if you open the package in it
+xcuserdata/
+DerivedData/
+*.xcuserstate
+
+# macOS
+.DS_Store
+
+# OpenDesigner backups of hand-edited files
+*.hand-edited
+
+# Simulator frames, rendered on first run of Tools/fake_zr.py
+/Tools/frames/

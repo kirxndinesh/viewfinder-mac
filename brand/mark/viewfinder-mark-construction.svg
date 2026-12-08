@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 540" width="600" height="540" font-family="-apple-system, system-ui, 'Helvetica Neue', sans-serif" font-size="17" font-weight="600">
+  <title>Viewfinder mark construction</title>
+  <rect width="600" height="540" fill="#151515"/>
+  <rect x="120" y="120" width="350" height="300" fill="none" stroke="#808080" stroke-width="1" stroke-dasharray="3 5"/>
+  <path d="M370 270 C370 214.77 325.23 170 270 170 C214.77 170 170 214.77 170 270 C170 325.23 214.77 370 270 370 C325.23 370 370 325.23 370 270 Z M420 270 L420 362.73 C420 364.88 418.26 366.62 416.11 366.62 C415.34 366.62 414.59 366.40 413.95 365.97 L274.85 273.24 C273.07 272.04 272.58 269.63 273.78 267.84 C274.06 267.42 274.43 267.05 274.85 266.76 L413.95 174.03 C415.74 172.84 418.16 173.32 419.35 175.11 C419.77 175.75 420 176.50 420 177.27 Z" fill="#D9822B" fill-opacity="0.85" fill-rule="evenodd"/>
+  <circle cx="270" cy="270" r="100" fill="none" stroke="#808080" stroke-width="1.5"/>
+  <line x1="90" y1="270" x2="500" y2="270" stroke="#808080" stroke-width="1.5" stroke-dasharray="6 6"/>
+  <line x1="270" y1="110" x2="270" y2="430" stroke="#808080" stroke-width="1.5" stroke-dasharray="6 6"/>
+  <line x1="420" y1="110" x2="420" y2="430" stroke="#808080" stroke-width="1.5" stroke-dasharray="6 6"/>
+  <line x1="170" y1="95" x2="420" y2="95" stroke="#808080" stroke-width="1.5"/>
+  <line x1="170" y1="87" x2="170" y2="103" stroke="#808080" stroke-width="1.5"/>
+  <line x1="420" y1="87" x2="420" y2="103" stroke="#808080" stroke-width="1.5"/>
+  <text x="295" y="82" fill="#E79B5A" text-anchor="middle">2.5 r</text>
+  <line x1="500" y1="170" x2="500" y2="370" stroke="#808080" stroke-width="1.5"/>
+  <line x1="492" y1="170" x2="508" y2="170" stroke="#808080" stroke-width="1.5"/>
+  <line x1="492" y1="370" x2="508" y2="370" stroke="#808080" stroke-width="1.5"/>
+  <text x="518" y="262" fill="#E79B5A" text-anchor="start">2 r</text>
+  <text x="220" y="260" fill="#E79B5A" text-anchor="middle">r</text>
+  <line x1="270" y1="445" x2="420" y2="445" stroke="#808080" stroke-width="1.5"/>
+  <line x1="270" y1="437" x2="270" y2="453" stroke="#808080" stroke-width="1.5"/>
+  <line x1="420" y1="437" x2="420" y2="453" stroke="#808080" stroke-width="1.5"/>
+  <text x="345" y="470" fill="#E79B5A" text-anchor="middle">1.5 r</text>
+  <circle cx="270" cy="270" r="4" fill="#E79B5A"/>
+  <text x="120" y="525" fill="#E79B5A" text-anchor="start">clear space r / 2</text>
+</svg>

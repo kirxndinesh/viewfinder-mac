@@ -29,11 +29,13 @@ and `NikonMonitorRuntime`) followed, and where it lives now. "Dropped" lines say
 | Unplug fails the in-flight command and closes the link | `close()` unchanged |
 | No pairing over a cable | `establish(pairing: nil)` with kind `.usb` |
 | Reconnect takes the only Nikon on the bus if the device ID changed | `reconnectUSB` |
+| New in Viewfinder: a camera that appears on USB-C (or is found at launch) connects by itself when nothing else is connected or under way; one left plugged in after Disconnect, or two at once, wait for Connect | `refreshUSBCameras` → `cameraToConnectOnPlugIn` |
 
 ## Session lifetime
 
 | Rule | Now |
 |---|---|
+| New in Viewfinder: picture first. Live view starts as soon as the camera accepts remote control, and the settings are read while it runs (the log notes how long the first picture took) | `attach` |
 | Disconnect ends live view and sends CloseSession; never stops a recording | `NikonCamera.close()` |
 | Link lost → 3 attempts at 2, 4, 6 s; never re-pairs, never sends a record command | `reconnect` |
 | Keep-alive while idle | `NikonCamera` loop (GetEventEx or DeviceReady every 10 s) |

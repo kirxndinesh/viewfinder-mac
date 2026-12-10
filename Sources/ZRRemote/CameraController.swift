@@ -22,6 +22,14 @@ enum ConnectionPhase: Equatable {
     case connected
     case reconnecting(String)
     case failed(String)
+
+    /// Nothing is connected or under way, so a camera plugged in can connect by itself.
+    var allowsConnectOnPlugIn: Bool {
+        switch self {
+        case .idle, .failed: true
+        default: false
+        }
+    }
 }
 
 /// A camera found on the network by the Bonjour search.
@@ -353,6 +361,8 @@ final class CameraController: ObservableObject {
     /// live view: the camera reads them only when live view starts.
     private var appliedStream: (size: UInt8, compression: UInt8)?
     private var restartingLiveView = false
+    /// When the camera accepted remote control, for the log's "first picture" line.
+    private var remoteControlAt: Date?
     private var frameSequence: UInt64 = 0
     /// The newest frame on screen, so a processed frame that finishes late never replaces it.
     private var shownSequence: UInt64 = 0
@@ -623,7 +633,31 @@ final class CameraController: ObservableObject {
     }
 
     func refreshUSBCameras() {
-        usbCameras = MacUSBCameraBrowser.shared.attachedCameras()
+        let cameras = MacUSBCameraBrowser.shared.attachedCameras()
+        usbCameras = cameras
+        let idle = camera == nil && connectTask == nil && phase.allowsConnectOnPlugIn
+        let arrival = Self.cameraToConnectOnPlugIn(seen: seenUSBCameraIDs, attached: cameras, idle: idle)
+        // Forget unplugged cameras, so plugging one back in counts as a new arrival.
+        seenUSBCameraIDs = Set(cameras.map(\.id))
+        if let arrival {
+            appendLog("usb: connecting to \(arrival.name) by itself")
+            connectUSB(arrival)
+        }
+    }
+
+    /// USB cameras already seen, so only a camera that newly appears connects by itself.
+    private var seenUSBCameraIDs: Set<String> = []
+
+    /// Plug and play: the camera that just appeared on USB-C, when exactly one did and nothing
+    /// is connected or connecting. A camera found when the app starts counts as just plugged in.
+    /// A camera left plugged in after Disconnect waits for Connect, and two at once wait for a
+    /// choice.
+    nonisolated static func cameraToConnectOnPlugIn(
+        seen: Set<String>, attached: [USBCameraEntry], idle: Bool
+    ) -> USBCameraEntry? {
+        guard idle else { return nil }
+        let arrived = attached.filter { !seen.contains($0.id) }
+        return arrived.count == 1 ? arrived[0] : nil
     }
 
     func connectUSB(_ entry: USBCameraEntry) {
@@ -796,15 +830,18 @@ final class CameraController: ObservableObject {
         }
         isConnected = true
         phase = .connected
-        feed.status = "Reading camera settings…"
+        remoteControlAt = Date()
 
-        // Start listening before the first reads, so nothing the camera says is missed.
+        // Picture first: live view starts as soon as the camera accepts remote control, and the
+        // settings are read while it runs (the loop gives them the slots between frames).
+        // Listening starts before anything else, so nothing the camera says is missed.
         startUpdates(camera)
+        startFrames(camera)
+        await startLiveView(camera)
+        guard self.camera === camera else { return }
         await bootstrap(camera)
         guard self.camera === camera else { return }
         await camera.watch(Self.watchedCodes + (photo.isPhotoMode ? PhotoMode.codes : []))
-        startFrames(camera)
-        await startLiveView(camera)
         startStorageRefresh(camera)
     }
 
@@ -1065,7 +1102,13 @@ final class CameraController: ObservableObject {
                 break
             }
         }
-        if lastFrameAt == nil { feed.status = nil }
+        if lastFrameAt == nil {
+            feed.status = nil
+            if let since = remoteControlAt {
+                appendLog(String(format: "first picture %.2f s after the camera accepted remote control", now.timeIntervalSince(since)))
+                remoteControlAt = nil
+            }
+        }
         lastFrameAt = now
         frameTimes.append(now)
         frameTimes.removeAll { now.timeIntervalSince($0) > 2 }

@@ -283,7 +283,7 @@ private struct USBCameraSection: View {
             VStack(spacing: 0) {
                 if controller.usbCameras.isEmpty {
                     Text(
-                        "No camera plugged in. On the camera, set Network menu → USB to MTP/PTP, then connect it to this Mac with a USB-C data cable."
+                        "No camera plugged in. On the camera, set Network menu → USB to MTP/PTP, then plug it into this Mac with a USB-C data cable. Viewfinder connects as soon as it's plugged in."
                     )
                     .font(DS.Typography.bodySm)
                     .foregroundStyle(Theme.inkSecondary)

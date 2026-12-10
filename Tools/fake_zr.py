@@ -494,6 +494,7 @@ class Camera:
         self.af_center = (3024, 1700)
         self.orientation = 0   # header byte 839: 0 landscape, 1 grip up, 2 grip down, 3 upside down
         self.describe_all = False   # --describe-all
+        self.latency = 0.0          # --latency, in seconds
         self.pairing_drops_link = False   # --pairing-drops-link
         self.event_delivery = "socket"   # --event-delivery: socket, poll or both
         self.event_queues = {}       # connection number -> [(code, params)] for GetEventEx
@@ -748,6 +749,8 @@ class Session(threading.Thread):
         self.ready_replies = []   # DeviceReady answers owed after a focus drive
 
     def respond(self, code, tid, params=()):
+        if self.cam.latency:
+            time.sleep(self.cam.latency)
         send_packet(self.sock, OP_RESP, u16(code) + u32(tid) + b"".join(u32(p) for p in params))
 
     def send_data(self, tid, data):
@@ -1269,6 +1272,9 @@ def main():
                         help="end the confirming connection when OK is pressed, as some bodies do")
     parser.add_argument("--frames", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "frames"),
                         help="directory of JPEG frames to stream")
+    parser.add_argument("--latency", type=float, default=0,
+                        help="milliseconds each answer waits, to stand in for a slower link such as USB-C "
+                             "through macOS (default 0)")
     parser.add_argument("--orientation", type=int, choices=range(4), default=0,
                         help="how the body is held: 0 landscape, 1 vertical grip up, 2 vertical grip down, 3 upside down")
     parser.add_argument("--focus-mode", choices=["af-s", "af-c", "af-f", "mf"], default="af-f",
@@ -1283,6 +1289,7 @@ def main():
     camera.pairing_drops_link = args.pairing_drops_link
     camera.event_delivery = args.event_delivery
     camera.firmware = args.firmware
+    camera.latency = args.latency / 1000
     if args.no_camera_tools:
         camera.operations = [op for op in SUPPORTED_OPS if op not in CAMERA_TOOL_OPS]
     camera.props[MOVIE_FOCUS_MODE] = u8({"af-s": 0, "af-c": 1, "af-f": 2, "mf": 4}[args.focus_mode])

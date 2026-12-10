@@ -142,11 +142,17 @@ over a cable. It is not the camera's webcam mode (UVC), which stops the camera r
 1. On the camera, set **Network menu → USB** to **MTP/PTP**.
 2. Optional: set **Setup menu → USB connection priority** to **Shooting**, so the camera's own
    screen stays on while it is plugged in.
-3. Plug the camera into the Mac with a USB-C data cable. It appears under **USB-C** on the connect
-   screen. Press **Connect**.
+3. Plug the camera into the Mac with a USB-C data cable while Viewfinder is open, or open
+   Viewfinder with the camera plugged in. It connects by itself and the picture comes up first;
+   the readouts fill in a moment later.
 
-There is no pairing over the cable. The first connect after plugging in takes about 20 s while
-macOS opens the camera and reads its card; the connect screen shows progress. If Photos or
+There is no pairing over the cable. After **Disconnect**, the camera stays listed under **USB-C**
+on the connect screen until you press **Connect** or plug it in again. If two cameras are plugged
+in at once, pick one there.
+
+macOS reads the camera's card before it lets any app talk to the camera, each time the cable goes
+in. Viewfinder starts that read the moment you plug in and shows its progress. It usually takes
+about 20 s; a card with more clips on it takes longer. If Photos or
 Image Capture opens when you plug in, quit it: only one app can use the camera's USB connection at
 a time. The camera may grey out its Wi-Fi while USB is set to MTP/PTP.
 

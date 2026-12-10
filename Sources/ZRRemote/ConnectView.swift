@@ -53,7 +53,7 @@ private struct FilmLeader: View {
 
                 Spacer(minLength: DS.Space.space32)
 
-                Text("Built on OpenCine. Works with Nikon Z cameras over Wi-Fi or USB-C.")
+                Text("Works with Nikon Z cameras over Wi-Fi or USB-C.")
                     .font(DS.Typography.labelSm)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, DS.Space.space24)
@@ -255,11 +255,6 @@ private struct ChooseCameraStep: View {
                                         .foregroundStyle(Theme.inkSecondary)
                                 }
                                 Spacer()
-                                if let holder = camera.heldByLabel {
-                                    Label(holder, systemImage: "exclamationmark.triangle.fill")
-                                        .font(DS.Typography.bodySm)
-                                        .foregroundStyle(Theme.warning)
-                                }
                                 Button("Connect") { controller.connect(to: camera.ip) }
                                     .disabled(controller.isWorking)
                             }

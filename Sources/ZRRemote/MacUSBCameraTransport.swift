@@ -1,24 +1,23 @@
 // USB-C camera link for macOS, over Apple's ImageCaptureCore.
 //
-// Derived from OpenCine's `Sources/OpenCineNikon/USBCameraTransport.swift` (Apache License 2.0,
-// Copyright 2026 Erik Sutton and OpenCine contributors) at revision
-// 80247e711f82520f64fb2d35420eba78ca353268. That file is compiled for iOS only. This copy was
-// modified for Viewfinder in 2026:
+// The device browser and session handling began as a copy of OpenCine's
+// `Sources/OpenCineNikon/USBCameraTransport.swift` (Apache License 2.0, Copyright 2026 Erik Sutton
+// and OpenCine contributors) at revision 80247e711f82520f64fb2d35420eba78ca353268, modified for
+// Viewfinder in 2026:
 // - builds on macOS, where ImageCaptureCore has no control-authorization step;
 // - only takes Nikon cameras (USB vendor 0x04B0), so an iPhone or another camera plugged into
 //   the Mac is never opened;
-// - uses its own transaction gate, because OpenCine's is internal to its module;
+// - the transaction layer is Viewfinder's own: `PTPTransport` from ViewfinderPTP, with
+//   containers built and read by `PTPUSBContainer`;
 // - drops the iPhone connector detection and reports attach and detach to the controller.
-// The PTP behaviour (one ImageCaptureCore pass-through call per transaction, events from the
-// delegate, the warm session kept across connects) is OpenCine's.
 
 import Foundation
 import ImageCaptureCore
-import OpenCineNikon
+import ViewfinderPTP
 
 /// A Nikon camera on this Mac's USB bus, as the connect screen lists it.
 struct USBCameraEntry: Identifiable, Equatable, Sendable {
-    /// `usb:<device-id>`, the same host key OpenCine uses for USB cameras.
+    /// `usb:<device-id>`.
     let id: String
     let name: String
     /// ImageCaptureCore has the camera's session open, so Connect won't wait for it.
@@ -95,9 +94,11 @@ final class MacUSBCameraBrowser: NSObject, ICDeviceBrowserDelegate, @unchecked S
         currentDevices().first { Self.hostKey(for: $0) == hostKey }
     }
 
+    static let hostKeyPrefix = "usb:"
+
     /// Stable `usb:<device-id>` key for a device.
     static func hostKey(for device: ICDevice) -> String {
-        DiscoveredCamera.usbHostKeyPrefix + (device.uuidString ?? device.name ?? "unknown")
+        hostKeyPrefix + (device.uuidString ?? device.name ?? "unknown")
     }
 
     static func isNikon(_ device: ICDevice) -> Bool {
@@ -216,25 +217,27 @@ private final class USBPrewarmDelegate: NSObject, ICCameraDeviceDelegate, @unche
     }
 }
 
-/// One camera over USB-C: each `executeTransaction` is one `requestSendPTPCommand` (whole PTP
-/// containers), and `didReceivePTPEvent` feeds the event stream. ImageCaptureCore owns the USB
-/// endpoints and the PTP session.
+/// One camera over USB-C. Each transaction is one `requestSendPTPCommand` carrying whole PTP
+/// containers (built and read by `PTPUSBContainer`), and `didReceivePTPEvent` feeds the event
+/// stream. ImageCaptureCore owns the USB endpoints and the PTP session, so OpenSession may answer
+/// "already open" and CloseSession is never sent. Untested on a cable.
 // SAFETY: `@unchecked Sendable`; mutable state is guarded by `lock`, and `gate` serializes
 // transactions.
-final class MacUSBCameraTransport: NSObject, CameraTransport, ICCameraDeviceDelegate,
-    @unchecked Sendable
-{
+final class MacUSBCameraTransport: NSObject, PTPTransport, ICCameraDeviceDelegate, @unchecked Sendable {
+    /// Longest wait for ImageCaptureCore to open the session. It answers only after reading the
+    /// whole card, which takes minutes on a full one.
+    static let sessionOpenTimeout: Duration = .seconds(120)
+    /// Longest wait for one transaction.
+    static let transactionTimeout: Duration = .seconds(15)
+
     init(device: ICCameraDevice) {
         self.device = device
-        let (stream, continuation) = AsyncStream<PTPEvent>.makeStream(
-            bufferingPolicy: .bufferingNewest(64))
-        eventIterator = stream.makeAsyncIterator()
-        eventContinuation = continuation
+        (events, eventContinuation) = AsyncStream<PTPEvent>.makeStream(bufferingPolicy: .bufferingNewest(256))
         super.init()
     }
 
     let device: ICCameraDevice
-    var kind: CameraTransportKind { .usb }
+    let events: AsyncStream<PTPEvent>
     var hostKey: String { MacUSBCameraBrowser.hostKey(for: device) }
 
     private let gate = TransactionGate()
@@ -248,62 +251,63 @@ final class MacUSBCameraTransport: NSObject, CameraTransport, ICCameraDeviceDele
     /// The command ImageCaptureCore hasn't answered yet; `close()` fails it so an unplug never
     /// leaves the gate held by a call that will never return.
     private var inFlight: OneShotTransaction?
-    private var eventIterator: AsyncStream<PTPEvent>.AsyncIterator
     private let eventContinuation: AsyncStream<PTPEvent>.Continuation
 
     /// Opens (or adopts) the ImageCaptureCore session and returns once it is open, without
     /// waiting for the card scan to finish.
-    func open(
-        timeout: Duration = CameraConnectionTimeout.usbSessionOpen, recycleFirst: Bool = false
-    ) async throws {
+    ///
+    /// The order of decisions: wait for the plug-in open still in flight; with `recycleFirst`
+    /// (a retry after a failed first attempt), let a running card scan finish, then close the
+    /// stale session once and open a fresh one; otherwise adopt an open session or ask for one.
+    func open(timeout: Duration = sessionOpenTimeout, recycleFirst: Bool = false) async throws {
         device.delegate = self
         MacUSBCameraBrowser.shared.adoptSession(self)
         let start = ContinuousClock.now
-        var recycleCompleted = false
+        var recycled = false
         var waitedForCardScan = false
         while true {
             try Task.checkCancellation()
             if ContinuousClock.now - start >= timeout {
-                throw NativeCameraSessionError.timeout("USB camera session open")
+                throw PTPTransportError.timedOut("USB camera session open")
             }
-            let decision = USBICCSessionOpenPolicy.decision(
-                hasOpenSession: device.hasOpenSession,
-                prewarmInFlight: MacUSBCameraBrowser.shared.isPrewarmOpenInFlight(for: device),
-                recycleFirst: recycleFirst,
-                recycleCompleted: recycleCompleted,
-                cardScanRunning: Self.isCardScanRunning(device),
-                waitedForCardScan: waitedForCardScan)
-            switch decision {
-            case .waitForPrewarm:
+            let open = device.hasOpenSession
+            if MacUSBCameraBrowser.shared.isPrewarmOpenInFlight(for: device), !open {
                 try await Task.sleep(for: .milliseconds(100))
-            case .waitForCardScan:
-                waitedForCardScan = true
-                try await Task.sleep(for: .milliseconds(250))
-            case .recycleThenOpen:
-                await recycleStaleSession()
-                recycleCompleted = true
-            case .failStillOpenAfterRecycle:
-                throw NativeCameraSessionError.connectionFailed(
+                continue
+            }
+            if recycleFirst, open, !recycled {
+                if Self.isCardScanRunning(device) {
+                    waitedForCardScan = true
+                    try await Task.sleep(for: .milliseconds(250))
+                    continue
+                }
+                if !waitedForCardScan {
+                    await recycleStaleSession()
+                    recycled = true
+                    continue
+                }
+            }
+            if recycleFirst, open, recycled {
+                throw PTPTransportError.connectionFailed(
                     "The USB link got stuck. Unplug the cable, plug it back in, and try again.")
-            case .adoptExisting:
+            }
+            if open {
                 lock.withLock { didOpenSession = true }
                 return
-            case .requestOpen:
-                let elapsed = ContinuousClock.now - start
-                let remaining = elapsed < timeout ? timeout - elapsed : .milliseconds(1)
-                let timer = Task { [weak self] in
-                    try? await Task.sleep(for: remaining)
-                    guard !Task.isCancelled else { return }
-                    self?.resumeOpen(
-                        throwing: NativeCameraSessionError.timeout("USB camera session open"))
-                }
-                defer { timer.cancel() }
-                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                    lock.withLock { openContinuation = continuation }
-                    device.requestOpenSession()
-                }
-                return
             }
+            let elapsed = ContinuousClock.now - start
+            let remaining = elapsed < timeout ? timeout - elapsed : .milliseconds(1)
+            let timer = Task { [weak self] in
+                try? await Task.sleep(for: remaining)
+                guard !Task.isCancelled else { return }
+                self?.resumeOpen(throwing: PTPTransportError.timedOut("USB camera session open"))
+            }
+            defer { timer.cancel() }
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                lock.withLock { openContinuation = continuation }
+                device.requestOpenSession()
+            }
+            return
         }
     }
 
@@ -311,95 +315,58 @@ final class MacUSBCameraTransport: NSObject, CameraTransport, ICCameraDeviceDele
         device.hasOpenSession && (1...99).contains(device.contentCatalogPercentCompleted)
     }
 
-    func executeTransaction(
-        operationCode: PTPOperationCode, transactionID: UInt32?, parameters: [UInt32],
-        dataPhase: PTPDataPhase, dataOut: Data?, deadline: Duration?
-    ) async throws -> PTPIPTransactionResult {
-        try await run(
-            operationCode: operationCode, transactionID: transactionID, parameters: parameters,
-            dataOut: dataOut, deadline: deadline, admission: nil)
-    }
-
-    func executeTransaction(
-        operationCode: PTPOperationCode, transactionID: UInt32?, parameters: [UInt32],
-        dataPhase: PTPDataPhase, dataOut: Data?, deadline: Duration?,
-        admission: NikonCommandAdmission
-    ) async throws -> PTPIPTransactionResult {
-        try await run(
-            operationCode: operationCode, transactionID: transactionID, parameters: parameters,
-            dataOut: dataOut, deadline: deadline, admission: admission)
-    }
-
-    private func run(
-        operationCode: PTPOperationCode, transactionID explicitID: UInt32?, parameters: [UInt32],
-        dataOut: Data?, deadline: Duration?, admission: NikonCommandAdmission?
-    ) async throws -> PTPIPTransactionResult {
+    func perform(_ request: PTPRequest) async throws -> PTPResult {
         try await gate.wait()
         defer { gate.signal() }
         try Task.checkCancellation()
-        try admission?.requireCurrent()
 
-        let (closed, transactionID) = claimTransactionID(explicit: explicitID)
-        guard !closed else { throw NativeCameraSessionError.connectionClosed }
-
-        // A USB command container has no data-phase field: ImageCaptureCore infers the direction.
-        let command = PTPUSBTransaction.commandContainer(
-            operationCode: operationCode, transactionID: transactionID, parameters: parameters)
+        let (closed, transactionID) = claimTransactionID(for: request.operation)
+        guard !closed else { throw PTPTransportError.closed }
+        let command = PTPUSBContainer.command(request, transactionID: transactionID)
+        let outgoing: Data? =
+            switch request.dataPhase {
+            case .none: nil
+            case .send(let data): data
+            }
 
         let box = OneShotTransaction()
         lock.withLock { inFlight = box }
         defer { lock.withLock { if inFlight === box { inFlight = nil } } }
+        let operation = request.operation
         return try await withCheckedThrowingContinuation { continuation in
             box.store(continuation)
-            do {
-                try admission?.requireCurrent()
-            } catch {
-                box.resume(throwing: error)
-                return
-            }
             // ImageCaptureCore's completion can't be cancelled: on a missed deadline the call
             // resumes with a timeout and the late answer falls into the spent box.
-            let timer: Task<Void, Never>? = deadline.map { limit in
-                Task {
-                    try? await Task.sleep(for: limit)
-                    guard !Task.isCancelled else { return }
-                    box.resume(
-                        throwing: NativeCameraSessionError.timeout(
-                            "USB \(String(describing: operationCode)) transaction"))
-                }
+            let timer = Task {
+                try? await Task.sleep(for: Self.transactionTimeout)
+                guard !Task.isCancelled else { return }
+                box.resume(throwing: PTPTransportError.timedOut("USB \(operation)"))
             }
-            device.requestSendPTPCommand(command, outData: dataOut) { first, second, error in
-                defer { timer?.cancel() }
+            device.requestSendPTPCommand(command, outData: outgoing) { first, second, error in
+                timer.cancel()
                 if let error {
-                    box.resume(throwing: error)
+                    box.resume(throwing: PTPTransportError.connectionFailed(error.localizedDescription))
                     return
                 }
-                // The order of the two blobs is documented inconsistently, so the response
-                // container is found by its shape (as OpenCine does).
                 do {
-                    box.resume(
-                        returning: try Self.decode(
-                            operationCode: operationCode, first: first, second: second))
+                    box.resume(returning: try PTPUSBContainer.result(for: operation, first, second))
                 } catch {
-                    box.resume(throwing: error)
+                    box.resume(throwing: PTPTransportError.unexpectedPacket(type: 0, while: "reading a USB response"))
                 }
             }
         }
-    }
-
-    func nextEvent() async throws -> PTPEvent {
-        guard let event = await eventIterator.next() else {
-            throw NativeCameraSessionError.connectionClosed
-        }
-        return event
     }
 
     func closeIfDetached(_ detached: ICDevice) {
         guard detached === device else { return }
-        close()
+        shutDown()
     }
 
-    func close() {
+    func close() async {
+        shutDown()
+    }
+
+    private func shutDown() {
         let (alreadyClosed, pending) = lock.withLock { () -> (Bool, OneShotTransaction?) in
             let was = isClosed
             isClosed = true
@@ -411,8 +378,8 @@ final class MacUSBCameraTransport: NSObject, CameraTransport, ICCameraDeviceDele
         eventContinuation.finish()
         // Fail the command ImageCaptureCore is still holding: after an unplug its completion may
         // never run, and until it returns it holds the gate that teardown queues behind.
-        pending?.resume(throwing: NativeCameraSessionError.connectionClosed)
-        resumeOpen(throwing: NativeCameraSessionError.connectionClosed)
+        pending?.resume(throwing: PTPTransportError.closed)
+        resumeOpen(throwing: PTPTransportError.closed)
         // Keep the session warm rather than closing it: closing throws away the card scan, so
         // the next connect would wait for it again. The session ends with the cable.
         MacUSBCameraBrowser.shared.parkSession(for: self)
@@ -443,22 +410,15 @@ final class MacUSBCameraTransport: NSObject, CameraTransport, ICCameraDeviceDele
         continuation?.resume()
     }
 
-    private static func decode(operationCode: PTPOperationCode, first: Data, second: Data) throws
-        -> PTPIPTransactionResult
-    {
-        if let result = try? PTPUSBTransaction.result(
-            operationCode: operationCode, responseBytes: second, dataBytes: first)
-        {
-            return result
-        }
-        return try PTPUSBTransaction.result(
-            operationCode: operationCode, responseBytes: first, dataBytes: second)
-    }
-
-    private func claimTransactionID(explicit: UInt32?) -> (isClosed: Bool, transactionID: UInt32) {
+    /// OpenSession is transaction 0 in PTP; everything after counts up from 1.
+    private func claimTransactionID(for operation: PTPOperation) -> (isClosed: Bool, transactionID: UInt32) {
         lock.withLock {
-            let id = explicit ?? nextTransactionID
-            if explicit == nil { nextTransactionID &+= 1 }
+            if operation == .openSession {
+                nextTransactionID = 1
+                return (isClosed, 0)
+            }
+            let id = nextTransactionID
+            nextTransactionID = nextTransactionID >= 0xFFFF_FFFE ? 1 : nextTransactionID + 1
             return (isClosed, id)
         }
     }
@@ -490,7 +450,7 @@ final class MacUSBCameraTransport: NSObject, CameraTransport, ICCameraDeviceDele
         MacUSBCameraBrowser.shared.prewarmOpenCompleted(for: device, error: nil)
         if let error {
             resumeOpen(
-                throwing: NativeCameraSessionError.connectionFailed(
+                throwing: PTPTransportError.connectionFailed(
                     "The camera refused the USB session: \(error.localizedDescription)"))
             return
         }
@@ -510,7 +470,7 @@ final class MacUSBCameraTransport: NSObject, CameraTransport, ICCameraDeviceDele
             resumeRecycleClose()
             return
         }
-        close()
+        shutDown()
     }
 
     func didRemove(_ device: ICDevice) {
@@ -525,7 +485,7 @@ final class MacUSBCameraTransport: NSObject, CameraTransport, ICCameraDeviceDele
     }
 
     func cameraDevice(_ camera: ICCameraDevice, didReceivePTPEvent eventData: Data) {
-        guard let event = try? PTPUSBTransaction.event(from: eventData) else { return }
+        guard let event = try? PTPUSBContainer.event(eventData) else { return }
         eventContinuation.yield(event)
     }
 
@@ -608,13 +568,13 @@ private final class TransactionGate: @unchecked Sendable {
 // SAFETY: `@unchecked Sendable`; the continuation is guarded by `lock`.
 private final class OneShotTransaction: @unchecked Sendable {
     private let lock = NSLock()
-    private var continuation: CheckedContinuation<PTPIPTransactionResult, Error>?
+    private var continuation: CheckedContinuation<PTPResult, Error>?
 
-    func store(_ continuation: CheckedContinuation<PTPIPTransactionResult, Error>) {
+    func store(_ continuation: CheckedContinuation<PTPResult, Error>) {
         lock.withLock { self.continuation = continuation }
     }
 
-    func resume(returning value: PTPIPTransactionResult) {
+    func resume(returning value: PTPResult) {
         take()?.resume(returning: value)
     }
 
@@ -622,7 +582,7 @@ private final class OneShotTransaction: @unchecked Sendable {
         take()?.resume(throwing: error)
     }
 
-    private func take() -> CheckedContinuation<PTPIPTransactionResult, Error>? {
+    private func take() -> CheckedContinuation<PTPResult, Error>? {
         lock.withLock {
             let stored = continuation
             continuation = nil

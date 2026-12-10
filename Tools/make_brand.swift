@@ -425,10 +425,10 @@ func renderSocialPreview() -> CGImage {
     let bandHeight: CGFloat = 80
     drawFilmEdge(
         in: ctx, band: CGRect(x: 0, y: size.height - bandHeight, width: size.width, height: bandHeight),
-        outerIsTop: true, print: "\(Brand.name)   ▸ 01   live view · remote · monitoring   ▸ 02   over wi-fi")
+        outerIsTop: true, print: "\(Brand.name)   ▸ 01   live view · remote · monitoring   ▸ 02   wi-fi and usb-c")
     drawFilmEdge(
         in: ctx, band: CGRect(x: 0, y: 0, width: size.width, height: bandHeight), outerIsTop: false,
-        print: "open source · apache-2.0   ▸ 03   built on opencine   ▸ 04   macOS 14 and later")
+        print: "open source · apache-2.0   ▸ 03   native mac app   ▸ 04   macOS 14 and later")
 
     // The icon, and beside it the wordmark, tagline and a line of edge print, centred on it.
     let iconSize: CGFloat = 288

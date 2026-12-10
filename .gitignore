@@ -1,5 +1,6 @@
 # Swift Package Manager and the built app (anchored, so opendesigner/build/ stays)
 /.build/
+/.build-*/
 /build/
 /.swiftpm/
 
@@ -16,3 +17,6 @@ DerivedData/
 
 # Simulator frames, rendered on first run of Tools/fake_zr.py
 /Tools/frames/
+
+# Simulator card clips, made from the frames on first run of Tools/fake_zr.py
+/Tools/media/

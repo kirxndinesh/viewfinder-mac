@@ -89,17 +89,17 @@ Inferred from the owner's brief and the project history, not from an interview:
 
 ### Product Purpose
 
-Turns a Mac into a wireless monitor and remote for the Nikon ZR (and other Nikon Z bodies) over Wi-Fi. Success: the picture is trustworthy and large, recording state is never in doubt, and every control the camera exposes is one click or one shortcut away.
+Turns a Mac into a monitor and remote for the Nikon ZR (and other Nikon Z bodies) over Wi-Fi or USB-C. Success: the picture is trustworthy and large, recording state is never in doubt, and every control the camera exposes is one click or one shortcut away.
 
 ### Positioning
 
-Brings OpenZCine's monitoring tools (LUTs, focus peaking, zebras, false colour, histogram, waveform, RGB parade, vectorscope, frame guides) to a Mac screen, on top of the same open-source camera library (OpenCine) the OpenZCine phone apps use, vendored unmodified. The Mac adds a big picture, a keyboard and a menu bar.
+Brings on-set monitoring tools (LUTs, focus peaking, zebras, false colour, histogram, waveform, RGB parade, vectorscope, frame guides) and a full camera remote to a Mac screen, with its own camera layer written for this app. The Mac adds a big picture, a keyboard and a menu bar.
 
 ### Operating Context
 
 - On set or on location. Light ranges from a dark studio to daylight. Picture evaluation wants a neutral, dark surround so the interface does not tint how colour is judged.
-- Two ways to connect: the camera's own Wi-Fi, or a shared network or phone hotspot (Bonjour search or a typed address). The first connection pairs with a code confirmed on the camera.
-- The camera accepts one controller at a time. Live view over Wi-Fi can stall (a known deviceBusy issue on the real body).
+- Three ways to connect: the camera's own Wi-Fi, a shared network or phone hotspot (Bonjour search or a typed address), or a USB-C cable. The first Wi-Fi connection pairs with a code confirmed on the camera.
+- The camera accepts one controller at a time. Live view over Wi-Fi can be interrupted when the camera answers deviceBusy; the app skips busy frames rather than restarting (not yet checked on the real body).
 - Recording runs on the camera. Disconnecting or quitting never stops a recording.
 
 ### Capabilities and Constraints
@@ -110,13 +110,13 @@ Brings OpenZCine's monitoring tools (LUTs, focus peaking, zebras, false colour, 
 - Status: battery, external power, card, recording format, lens, temperature warning, timecode, fps.
 - Monitoring, drawn on the Mac only, never sent to the camera or recorded. All of it works with the sidebar hidden, from the Monitoring menu and shortcuts.
 - Bundle identifier `local.zrremote.mac` must stay, so pairing and saved settings survive a rename.
-- No USB-C (OpenCine's USB transport is iOS-only). No playback, media browser, streaming, de-squeeze or mirror.
+- No streaming out of the app.
 
 ### Brand Commitments
 
 - Product name: **Viewfinder**, chosen by the owner in place of "ZR Remote". The app icon is the owner's mark (a lens circle with a view triangle cut through it) in film-base orange on a dark tile, the owner's choice.
 - Refer to the camera by its name ("Nikon ZR") only to say what it works with. No Nikon logo, typeface or trade dress, and no claim of affiliation.
-- OpenCine is Apache-2.0: its LICENSE and NOTICE ship inside the app bundle.
+- Viewfinder's LICENSE and NOTICE ship inside the app bundle. NOTICE credits the code adapted from OpenCine (Apache-2.0).
 - Nikon's official LUTs are never bundled.
 
 ### Evidence on Hand

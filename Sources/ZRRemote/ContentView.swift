@@ -1,7 +1,8 @@
 import AppKit
-import OpenCineMedia
-import OpenCineNikon
+import ViewfinderPicture
 import SwiftUI
+import ViewfinderNikon
+import ViewfinderPTP
 
 struct ContentView: View {
     @EnvironmentObject private var controller: CameraController
@@ -25,23 +26,42 @@ struct ContentView: View {
 /// status along the top edge, exposure along the bottom, and the inspector beside it.
 private struct MonitorView: View {
     @EnvironmentObject private var controller: CameraController
+    @EnvironmentObject private var layout: LayoutStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
+            // Above the picture and inspector that follow it: views below may reach up into the
+            // strip for hit-testing (clipping only clips drawing), and the strip's buttons must win.
             TopEdgeStrip()
+                .zIndex(1)
             Seam()
+            WarningsBar()
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     FeedView()
+                        .overlay { TallyBorder() }
                     Seam()
-                    ExposureStrip()
+                    Group {
+                        if controller.readings.isVideoMode == false {
+                            PhotoStrip()
+                        } else {
+                            ExposureStrip()
+                        }
+                    }
+                    .disabled(controller.controlsLocked)
                 }
                 if controller.sidebarVisible {
                     HStack(spacing: 0) {
                         Seam(axis: .vertical)
-                        Inspector()
-                            .frame(width: Theme.inspectorWidth)
+                        Group {
+                            if layout.current.tilePages {
+                                TileInspector()
+                            } else {
+                                Inspector()
+                            }
+                        }
+                        .frame(width: Theme.inspectorWidth)
                     }
                     .transition(.move(edge: .trailing))
                 }
@@ -67,18 +87,25 @@ private struct TopEdgeStrip: View {
                 Text(timecode)
                     .font(.timecode)
                     .foregroundStyle(Theme.ink)
+                    .allowsHitTesting(false)
                     .accessibilityLabel("Timecode \(timecode)")
             }
             Perforation()
+                .allowsHitTesting(false)
             Text(cameraLine)
                 .font(.edgePrint)
                 .foregroundStyle(Theme.inkSecondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .allowsHitTesting(false)
             Spacer(minLength: DS.Space.space12)
             StatusReadouts()
             if !controller.sidebarVisible {
-                CompactRecordButton()
+                if controller.readings.isVideoMode == false {
+                    CompactShutterButton()
+                } else {
+                    CompactRecordButton()
+                }
             }
             SidebarToggle()
         }
@@ -86,10 +113,9 @@ private struct TopEdgeStrip: View {
         .padding(.trailing, DS.Space.space8)
         .frame(height: Theme.topStripHeight)
         .frame(maxWidth: .infinity)
-        .background(Theme.strip)
-        .overlay(alignment: .bottom) { TallyRule() }
-        .contentShape(Rectangle())
-        .dragsWindow()
+        // The window drags by the strip's ground and its plain labels, which let clicks through.
+        // Buttons sit in front of the ground, so a click that wobbles a point stays a click.
+        .background { Theme.strip.dragsWindow() }
     }
 
     private var cameraLine: String {
@@ -137,16 +163,18 @@ private struct TallyBadge: View {
     }
 }
 
-/// While the camera records, a red rule runs along each strip where it meets the picture, so the
-/// state reads from across the room even with the inspector hidden. It never covers the picture.
-private struct TallyRule: View {
+/// While the camera records, a red border runs round the picture area, so the state reads from
+/// across the room even with the inspector hidden. It lies over the area's outer edge, so the
+/// picture never moves when recording starts, and clicks pass through to the picture. Snapshots
+/// are made from the camera's frame, so it never appears in one.
+private struct TallyBorder: View {
     @EnvironmentObject private var controller: CameraController
 
     var body: some View {
         if controller.isRecording == true {
             Rectangle()
-                .fill(Theme.recording)
-                .frame(height: Theme.tallyRule)
+                .strokeBorder(Theme.recording, lineWidth: Theme.tallyRule)
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
     }
@@ -201,13 +229,6 @@ private struct StatusReadouts: View {
 
     var body: some View {
         HStack(spacing: DS.Space.space12) {
-            if controller.properties.warningStatus.isOverheating {
-                Label("TEMP", systemImage: "thermometer.high")
-                    .font(.edgePrint)
-                    .foregroundStyle(Theme.warning)
-                    .help("The camera reports a temperature warning.")
-                    .accessibilityLabel("Camera temperature warning")
-            }
             if feed.framesPerSecond >= 0.5, feed.image != nil, !controller.pictureHidden {
                 Text(String(format: "%.0f FPS", feed.framesPerSecond))
                     .font(.edgePrint)
@@ -227,31 +248,34 @@ private struct StatusReadouts: View {
                 .help("Card space")
                 .accessibilityLabel("Card, \(card)")
             }
-            if let battery = controller.properties.batteryPercent {
+            if let battery = controller.battery, battery != .unknown {
                 Perforation()
-                let external = controller.properties.onExternalPower == true
+                let external = controller.readings.onExternalPower == true
+                let bars = battery.filledBars
+                let low = (battery == .critical || bars <= 1) && !external
                 Label {
-                    Text("\(battery)%")
+                    Text("\(bars)/\(NikonBattery.barCount)")
                 } icon: {
-                    Image(systemName: Self.batterySymbol(battery, external: external))
+                    Image(systemName: Self.batterySymbol(bars: bars, external: external))
                 }
                 .font(.edgePrint)
-                .foregroundStyle(battery <= 15 && !external ? Theme.warning : Theme.edgeInk)
-                .help(external ? "Battery, on external power" : "Battery")
-                .accessibilityLabel("Battery \(battery) percent" + (external ? ", external power" : ""))
+                .foregroundStyle(low ? Theme.warning : Theme.edgeInk)
+                .help(external ? "Battery bars, on external power" : "Battery bars, as the camera shows them")
+                .accessibilityLabel(
+                    "Battery \(bars) of \(NikonBattery.barCount) bars" + (external ? ", external power" : ""))
             }
         }
         .monospacedDigit()
         .lineLimit(1)
     }
 
-    static func batterySymbol(_ percent: Int, external: Bool) -> String {
+    static func batterySymbol(bars: Int, external: Bool) -> String {
         if external { return "battery.100percent.bolt" }
-        switch percent {
-        case 88...: return "battery.100percent"
-        case 63..<88: return "battery.75percent"
-        case 38..<63: return "battery.50percent"
-        case 13..<38: return "battery.25percent"
+        switch bars {
+        case 5...: return "battery.100percent"
+        case 4: return "battery.75percent"
+        case 3: return "battery.50percent"
+        case 2: return "battery.25percent"
         default: return "battery.0percent"
         }
     }
@@ -321,6 +345,8 @@ private struct FeedView: View {
             let upright =
                 turns.isMultiple(of: 2)
                 ? fitted.size : CGSize(width: fitted.height, height: fitted.width)
+            // Flip, de-squeeze and magnify, exactly as the picture was drawn with them.
+            let shape = monitor.geometry
             ZStack(alignment: .topLeading) {
                 Theme.picture
 
@@ -331,14 +357,25 @@ private struct FeedView: View {
                             .resizable()
                             .interpolation(.medium)
                             .frame(width: upright.width, height: upright.height)
-                        AFBoxesOverlay(rect: CGRect(origin: .zero, size: upright))
+                        AFBoxesOverlay(rect: CGRect(origin: .zero, size: upright), geometry: shape)
+                        if monitor.showHorizon, let level = feed.level {
+                            HorizonOverlay(
+                                roll: shape.shownRoll(level.signedRoll),
+                                rect: CGRect(origin: .zero, size: upright))
+                        }
                     }
                     .frame(width: upright.width, height: upright.height)
                     .rotationEffect(.degrees(Double(turns) * 90))
                     .position(x: fitted.midX, y: fitted.midY)
 
                     // Guides follow the picture as it appears, so a 9:16 guide fits a vertical shot.
-                    GuidesOverlay(rect: fitted, options: monitor.options)
+                    // They frame the whole picture, so they step aside while it is magnified.
+                    if monitor.magnify > 1 {
+                        MagnifyBadge(level: monitor.magnify) { monitor.setMagnify(1) }
+                            .offset(x: fitted.minX + DS.Space.space8, y: fitted.minY + DS.Space.space8)
+                    } else {
+                        GuidesOverlay(rect: fitted, options: monitor.options)
+                    }
                 }
 
                 if controller.pictureHidden {
@@ -347,6 +384,13 @@ private struct FeedView: View {
                 } else if let status = feed.status ?? (feed.image == nil ? "Waiting for picture…" : nil) {
                     PictureMessage(systemImage: nil, text: status)
                         .frame(width: geometry.size.width, height: geometry.size.height)
+                }
+
+                if !controller.pictureHidden, monitor.showAudioMeters {
+                    AudioMetersOverlay()
+                        .frame(
+                            width: geometry.size.width, height: geometry.size.height,
+                            alignment: .topTrailing)
                 }
 
                 if !controller.pictureHidden {
@@ -371,12 +415,17 @@ private struct FeedView: View {
             .onTapGesture(coordinateSpace: .local) { location in
                 guard feed.image != nil, !controller.pictureHidden, fitted.contains(location)
                 else { return }
-                controller.focus(
-                    atNormalized: Self.cameraPoint(
-                        onScreen: CGPoint(
-                            x: (location.x - fitted.minX) / fitted.width,
-                            y: (location.y - fitted.minY) / fitted.height),
-                        turns: turns))
+                // Screen → the picture as drawn (undo the turn) → the camera's own picture (undo
+                // magnify and flips).
+                let shown = Self.cameraPoint(
+                    onScreen: CGPoint(
+                        x: (location.x - fitted.minX) / fitted.width,
+                        y: (location.y - fitted.minY) / fitted.height),
+                    turns: turns)
+                let point = MonitorSettings.clampUnit(monitor.geometry.sourcePoint(fromShown: shown))
+                controller.focus(atNormalized: point)
+                // Magnify follows the focus point.
+                monitor.moveMagnify(to: point)
             }
             .help("Click the picture to move the camera's focus point.")
         }
@@ -467,30 +516,65 @@ private struct NoticeBanner: View {
 private struct AFBoxesOverlay: View {
     @EnvironmentObject private var feed: LiveFeed
     let rect: CGRect
+    /// Boxes move with the picture: mirrored with a flip, enlarged with magnify, and hidden when
+    /// magnify leaves them out of view.
+    let geometry: PictureGeometry
 
     var body: some View {
-        if let focus = feed.focus, focus.coordinateWidth > 0, focus.coordinateHeight > 0 {
-            let sx = rect.width / CGFloat(focus.coordinateWidth)
-            let sy = rect.height / CGFloat(focus.coordinateHeight)
+        if let focus = feed.focus, focus.width > 0, focus.height > 0 {
+            let w = CGFloat(focus.width)
+            let h = CGFloat(focus.height)
             ForEach(Array(focus.boxes.enumerated()), id: \.offset) { index, box in
-                let selected = focus.selectedBoxIndex == nil || focus.selectedBoxIndex == index
-                let color: Color =
-                    focus.focusResult == .focused && selected
-                    ? Theme.focusFound : (selected ? Theme.ink : Theme.inkSecondary)
-                Rectangle()
-                    .strokeBorder(
-                        color, lineWidth: selected ? DS.Radius.borderWidth2 : DS.Radius.borderWidth1
-                    )
-                    .frame(
-                        width: max(DS.Space.space8, CGFloat(box.width) * sx),
-                        height: max(DS.Space.space8, CGFloat(box.height) * sy)
-                    )
-                    .position(
-                        x: rect.minX + CGFloat(box.centerX) * sx,
-                        y: rect.minY + CGFloat(box.centerY) * sy)
+                if let centre = geometry.shownPoint(
+                    fromSource: CGPoint(x: CGFloat(box.centerX) / w, y: CGFloat(box.centerY) / h))
+                {
+                    let size = geometry.shownSize(
+                        fromSource: CGSize(width: CGFloat(box.width) / w, height: CGFloat(box.height) / h))
+                    let selected = focus.selected >= focus.boxes.count || focus.selected == index
+                    let color: Color =
+                        focus.inFocus && selected
+                        ? Theme.focusFound : (selected ? Theme.ink : Theme.inkSecondary)
+                    Rectangle()
+                        .strokeBorder(
+                            color, lineWidth: selected ? DS.Radius.borderWidth2 : DS.Radius.borderWidth1
+                        )
+                        .frame(
+                            width: max(DS.Space.space8, size.width * rect.width),
+                            height: max(DS.Space.space8, size.height * rect.height)
+                        )
+                        .position(
+                            x: rect.minX + centre.x * rect.width,
+                            y: rect.minY + centre.y * rect.height)
+                }
             }
             .allowsHitTesting(false)
         }
+    }
+}
+
+/// Says the picture is magnified, and turns it off. Magnify zooms the picture this Mac receives;
+/// the camera's own display zoom (real sensor pixels) is in Camera Tools.
+private struct MagnifyBadge: View {
+    let level: Double
+    let turnOff: () -> Void
+
+    var body: some View {
+        Button(action: turnOff) {
+            HStack(spacing: DS.Space.space4) {
+                Image(systemName: "plus.magnifyingglass").accessibilityHidden(true)
+                Text("MAGNIFY \(MonitorSettings.magnifyLabel(level))")
+                Image(systemName: "xmark").accessibilityHidden(true)
+            }
+            .font(.edgePrint)
+            .foregroundStyle(Theme.ink)
+            .padding(.horizontal, DS.Space.space8)
+            .padding(.vertical, DS.Space.space4)
+            .background(Theme.overlay, in: DS.Radius.shape(DS.Radius.radiusContainer))
+            .overlay(DS.Radius.shape(DS.Radius.radiusContainer).strokeBorder(Theme.edge))
+        }
+        .buttonStyle(.plain)
+        .help("Magnified on this Mac. Click the picture to focus there; the magnified area follows. Click here or press ⌥⌘9 to turn it off.")
+        .accessibilityLabel("Magnify \(MonitorSettings.magnifyLabel(level)). Turn off")
     }
 }
 
@@ -501,44 +585,19 @@ private struct AFBoxesOverlay: View {
 private struct ExposureStrip: View {
     @EnvironmentObject private var controller: CameraController
     @EnvironmentObject private var monitor: MonitorSettings
+    @EnvironmentObject private var layout: LayoutStore
 
     var body: some View {
         HStack(spacing: DS.Space.space4) {
-            StripMenu(
-                label: "ISO", spoken: "ISO", value: controller.isoLabel, selected: controller.isoSelection,
-                options: controller.isoOptions
-            ) { controller.set(.iso, to: $0) }
-            Perforation()
-            StripMenu(
-                label: controller.properties.shutterMode == .speed ? "SHUTTER" : "ANGLE",
-                spoken: controller.properties.shutterMode == .speed ? "Shutter speed" : "Shutter angle",
-                value: controller.shutterLabel ?? "—", selected: controller.shutterLabel,
-                options: controller.shutterOptions
-            ) { controller.set(.shutter, to: $0) }
-            Perforation()
-            StripMenu(
-                label: "IRIS", spoken: "Iris", value: controller.properties.fNumber ?? "—",
-                selected: controller.properties.fNumber,
-                options: controller.apertureOptions
-            ) { controller.set(.aperture, to: $0) }
-            Perforation()
-            StripMenu(
-                label: "WB", spoken: "White balance", value: controller.whiteBalanceLabel ?? "—",
-                selected: controller.whiteBalanceLabel,
-                options: controller.whiteBalancePresets,
-                secondaryTitle: "Color Temperature",
-                secondaryOptions: WhiteBalanceKelvinPolicy.kelvinOptions
-            ) { controller.set(.whiteBalance, to: $0) }
-            Perforation()
-            StripMenu(
-                label: "FOCUS", spoken: "Focus mode", value: controller.properties.focusMode ?? "—",
-                selected: controller.properties.focusMode,
-                options: controller.focusModeOptions
-            ) { controller.setFocusMode($0) }
+            ForEach(Array(layout.current.visibleStrip.enumerated()), id: \.element) { index, item in
+                if index > 0 { Perforation() }
+                menu(for: item)
+            }
             Spacer(minLength: DS.Space.space12)
             ViewThatFits(in: .horizontal) {
                 AssistTags(tags: assistTags)
                 AssistTags(tags: Array(assistTags.prefix(2)))
+                AssistTags(tags: Array(assistTags.prefix(1)))
                 Color.clear.frame(width: 0, height: 0)
             }
         }
@@ -546,17 +605,61 @@ private struct ExposureStrip: View {
         .frame(height: Theme.bottomStripHeight)
         .frame(maxWidth: .infinity)
         .background(Theme.strip)
-        .overlay(alignment: .top) { TallyRule() }
+    }
+
+    @ViewBuilder
+    private func menu(for item: StripItem) -> some View {
+        switch item {
+        case .iso:
+            StripMenu(
+                label: "ISO", spoken: "ISO", value: controller.isoLabel, selected: controller.isoSelection,
+                options: controller.isoOptions
+            ) { controller.set(.iso, to: $0) }
+        case .shutter:
+            StripMenu(
+                label: controller.readings.shutterMode == .speed ? "SHUTTER" : "ANGLE",
+                spoken: controller.readings.shutterMode == .speed ? "Shutter speed" : "Shutter angle",
+                value: controller.shutterLabel ?? "—", selected: controller.shutterLabel,
+                options: controller.shutterOptions
+            ) { controller.set(.shutter, to: $0) }
+        case .iris:
+            StripMenu(
+                label: "IRIS", spoken: "Iris", value: controller.readings.fNumber ?? "—",
+                selected: controller.readings.fNumber,
+                options: controller.apertureOptions
+            ) { controller.set(.aperture, to: $0) }
+        case .whiteBalance:
+            StripMenu(
+                label: "WB", spoken: "White balance", value: controller.whiteBalanceLabel ?? "—",
+                selected: controller.whiteBalanceLabel,
+                options: controller.whiteBalancePresets,
+                secondaryTitle: "Color Temperature",
+                secondaryOptions: controller.kelvinOptions
+            ) { controller.set(.whiteBalance, to: $0) }
+        case .focus:
+            StripMenu(
+                label: "FOCUS", spoken: "Focus mode", value: controller.readings.focusMode ?? "—",
+                selected: controller.readings.focusMode,
+                options: controller.focusModeOptions
+            ) { controller.setFocusMode($0) }
+        }
     }
 
     private var assistTags: [String] {
         let options = monitor.options
         var tags: [String] = []
+        // What changes the picture's shape first: it is the easiest to forget.
+        if monitor.magnify > 1 { tags.append("MAG " + MonitorSettings.magnifyLabel(monitor.magnify)) }
+        if options.flipHorizontal || options.flipVertical {
+            tags.append(options.flipHorizontal && options.flipVertical ? "FLIP H+V" : options.flipHorizontal ? "FLIP H" : "FLIP V")
+        }
+        if options.desqueeze > 1.001 { tags.append("SQZ " + MonitorSettings.factorLabel(options.desqueeze)) }
         if !options.lut.isEmpty { tags.append("LUT " + monitor.lutName) }
         if options.peaking { tags.append("PEAK") }
         if options.zebra { tags.append("ZEBRA \(Int(options.zebraLevel))") }
         if options.falseColor { tags.append("FALSE COLOR") }
-        if options.frameGuide != .off { tags.append(options.frameGuide.label) }
+        if options.broadcastSafe { tags.append("SAFE") }
+        for guide in options.activeGuides { tags.append(MonitorSettings.guideLabel(guide)) }
         return tags
     }
 }
@@ -579,6 +682,56 @@ private struct AssistTags: View {
     }
 }
 
+/// Photo mode's bottom strip: the photo settings, and the last picture taken.
+private struct PhotoStrip: View {
+    @EnvironmentObject private var photo: PhotoMode
+    /// The values and choices live in the controller's readings; watching it redraws the strip.
+    @EnvironmentObject private var controller: CameraController
+
+    var body: some View {
+        HStack(spacing: DS.Space.space4) {
+            ViewThatFits(in: .horizontal) {
+                menus(PhotoMode.stripCodes)
+                menus(Array(PhotoMode.stripCodes.prefix(6)))
+                menus(Array(PhotoMode.stripCodes.prefix(4)))
+            }
+            Spacer(minLength: DS.Space.space12)
+            if let review = photo.review {
+                HStack(spacing: DS.Space.space8) {
+                    Text(review.name)
+                        .font(.edgePrint)
+                        .foregroundStyle(Theme.inkSecondary)
+                        .lineLimit(1)
+                    Image(nsImage: review.image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(height: Theme.bottomStripHeight - DS.Space.space12)
+                        .clipShape(DS.Radius.shape(DS.Radius.radiusDetail))
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Last picture: \(review.name)")
+            }
+        }
+        .padding(.horizontal, DS.Space.space8)
+        .frame(height: Theme.bottomStripHeight)
+        .frame(maxWidth: .infinity)
+        .background(Theme.strip)
+    }
+
+    private func menus(_ entries: [(code: PTPPropertyCode, label: String, spoken: String)]) -> some View {
+        HStack(spacing: DS.Space.space4) {
+            ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
+                if index > 0 { Perforation() }
+                StripMenu(
+                    label: entry.label, spoken: entry.spoken, value: photo.shown(entry.code) ?? "—",
+                    selected: photo.value(entry.code), options: photo.options(entry.code)
+                ) { photo.choose($0, for: entry.code) }
+            }
+        }
+        .fixedSize()
+    }
+}
+
 /// One exposure value in the bottom strip: small label, large value, opens the camera's choices.
 private struct StripMenu: View {
     let label: String
@@ -592,6 +745,7 @@ private struct StripMenu: View {
     let onSelect: (String) -> Void
 
     @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
 
     private var empty: Bool { options.isEmpty && secondaryOptions.isEmpty }
 
@@ -609,15 +763,17 @@ private struct StripMenu: View {
                     .font(.edgeValue)
                     .foregroundStyle(empty ? Theme.inkSecondary : Theme.ink)
                     .monospacedDigit()
+                // No chevron while the strip is locked: the value stays readable but doesn't open.
                 Image(systemName: "chevron.down")
                     .font(DS.Typography.labelSm)
                     .foregroundStyle(hovering ? Theme.ink : Theme.inkSecondary)
+                    .opacity(enabled ? 1 : 0)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, DS.Space.space8)
             .frame(height: DS.Space.space32)
             .background(
-                DS.Radius.shape(DS.Radius.radiusControl).fill(hovering && !empty ? Theme.cellHover : .clear)
+                DS.Radius.shape(DS.Radius.radiusControl).fill(hovering && !empty && enabled ? Theme.cellHover : .clear)
             )
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
@@ -680,6 +836,23 @@ private struct SettingMenuItems: View {
 
 private struct Inspector: View {
     @EnvironmentObject private var controller: CameraController
+    @EnvironmentObject private var layout: LayoutStore
+
+    @ViewBuilder
+    private func section(_ panel: InspectorPanel) -> some View {
+        switch panel {
+        case .camera: CameraSection()
+        case .recording: RecordingSection()
+        case .exposure: ExposureSettingsSection()
+        case .focus: FocusSection()
+        case .audio: AudioSection()
+        case .stabilisation: StabilisationSection()
+        case .tools: CameraToolsSection()
+        case .picture: PictureSection()
+        case .monitoring: MonitoringSection()
+        case .log: ConnectionLog()
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -687,17 +860,21 @@ private struct Inspector: View {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: DS.Space.space16) {
                         header
-                        RecordControl()
+                        CaptureModePicker()
+                            .disabled(controller.controlsLocked)
+                        if controller.readings.isVideoMode == false {
+                            ShutterControl()
+                        } else {
+                            RecordControl()
+                        }
                     }
                     .inspectorSection()
-                    Seam()
-                    CameraSection().inspectorSection()
-                    Seam()
-                    PictureSection().inspectorSection()
-                    Seam()
-                    MonitoringSection().inspectorSection()
-                    Seam()
-                    ConnectionLog().inspectorSection()
+                    // Order and visibility from the layout (View > Customize Layout).
+                    ForEach(layout.current.visiblePanels) { panel in
+                        Seam()
+                        section(panel).inspectorSection()
+                            .disabled(controller.controlsLocked && panel != .log)
+                    }
                 }
                 .toggleStyle(EdgeCheckboxStyle())
             }
@@ -717,6 +894,18 @@ private struct Inspector: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: DS.Space.space2) {
+            if controller.controlsLocked {
+                HStack {
+                    Label("Settings locked", systemImage: "lock.fill")
+                        .font(DS.Typography.labelMd)
+                        .foregroundStyle(Theme.edgeInk)
+                    Spacer()
+                    Button("Unlock") { controller.controlsLocked = false }
+                        .controlSize(.small)
+                        .help("Let clicks change settings again (⌃⌘K)")
+                }
+                .padding(.bottom, DS.Space.space8)
+            }
             Text(controller.identity?.displayName ?? "Nikon camera")
                 .font(DS.Typography.headlineSm)
                 .foregroundStyle(Theme.ink)
@@ -812,6 +1001,132 @@ private struct RecordControl: View {
     }
 }
 
+/// Video or photo: the camera's photo/video selector. Parameters unverified on a ZR.
+private struct CaptureModePicker: View {
+    @EnvironmentObject private var controller: CameraController
+    @EnvironmentObject private var photo: PhotoMode
+
+    var body: some View {
+        Picker("Capture", selection: Binding(get: { photo.isPhotoMode }, set: { photo.setPhotoMode($0) })) {
+            Text("Video").tag(false)
+            Text("Photo").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .disabled(controller.isRecording == true || photo.running != nil || photo.switching
+            || controller.readings.isVideoMode == nil)
+        .help("Switches the camera between video and photo (parameters unverified on a ZR)")
+    }
+}
+
+/// The shutter. Press and hold: one frame, or a burst while held in a continuous drive; Bulb
+/// stays open while held; Time opens on one press and closes on the next.
+private struct ShutterControl: View {
+    @EnvironmentObject private var photo: PhotoMode
+    @EnvironmentObject private var controller: CameraController
+    @State private var pressed = false
+
+    var body: some View {
+        let mode = photo.running ?? photo.pressMode
+        let active = photo.running != nil
+        HStack(spacing: DS.Space.space12) {
+            ZStack {
+                Circle().strokeBorder(Theme.ink, lineWidth: DS.Radius.borderWidth2)
+                Circle().fill(active || pressed ? Theme.ink : Color.clear).padding(DS.Space.space4)
+            }
+            .frame(width: DS.Space.space20, height: DS.Space.space20)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title(mode, active: active)).font(DS.Typography.titleLg)
+                detail(mode, active: active)
+                    .font(DS.Typography.labelSm)
+                    .opacity(0.8)
+            }
+            Spacer()
+            Text("⌘⇧P")
+                .font(DS.Typography.labelMd.monospacedDigit())
+                .opacity(0.7)
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, DS.Space.space16)
+        .frame(height: DS.Space.space48 + DS.Space.space4)
+        .background(DS.Radius.shape(DS.Radius.radiusContainer).fill(pressed ? Theme.cellPressed : Theme.cell))
+        .overlay(
+            DS.Radius.shape(DS.Radius.radiusContainer)
+                .strokeBorder(active ? Theme.ink : Theme.edge, lineWidth: DS.Radius.borderWidth1)
+        )
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    guard !pressed else { return }
+                    pressed = true
+                    photo.shutterDown()
+                }
+                .onEnded { _ in
+                    pressed = false
+                    photo.shutterUp()
+                }
+        )
+        .opacity(controller.isRecording == true ? 0.5 : 1)
+        .help(help(mode))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("Shutter")
+        .accessibilityAction { photo.releaseOnce() }
+    }
+
+    private func title(_ mode: NikonPressMode, active: Bool) -> String {
+        switch (mode, active) {
+        case (.time, true): "Close Shutter"
+        case (.bulb, true): "Exposing…"
+        case (.burst, true): "Shooting…"
+        case (_, true): "Taking…"
+        default: "Shutter"
+        }
+    }
+
+    @ViewBuilder private func detail(_ mode: NikonPressMode, active: Bool) -> some View {
+        if active, let opened = photo.openedAt {
+            TimelineView(.periodic(from: opened, by: 0.1)) { context in
+                Text("Open \(String(format: "%.1f", context.date.timeIntervalSince(opened))) s")
+                    .monospacedDigit()
+            }
+        } else if active, mode == .burst {
+            Text("\(photo.frames) frame\(photo.frames == 1 ? "" : "s")").monospacedDigit()
+        } else {
+            Text(hint(mode))
+        }
+    }
+
+    private func hint(_ mode: NikonPressMode) -> String {
+        switch mode {
+        case .single: "Press for one frame"
+        case .burst: "Hold for a burst (30 frames at most)"
+        case .bulb: "Bulb: open while held"
+        case .time: "Time: press to open, again to close"
+        }
+    }
+
+    private func help(_ mode: NikonPressMode) -> String {
+        hint(mode) + ". The exposure ends if the app loses focus. Parameters unverified on a ZR."
+    }
+}
+
+private struct CompactShutterButton: View {
+    @EnvironmentObject private var photo: PhotoMode
+
+    var body: some View {
+        Button {
+            photo.releaseOnce()
+        } label: {
+            Label(photo.running == .time ? "Close" : "Shutter", systemImage: "camera.shutter.button")
+        }
+        .controlSize(.small)
+        .help("Release the shutter (⌘⇧P)")
+    }
+}
+
 private struct RecordButtonStyle: ButtonStyle {
     let recording: Bool
     @State private var hovering = false
@@ -839,24 +1154,31 @@ private struct CameraSection: View {
         VStack(alignment: .leading, spacing: DS.Space.space12) {
             SectionHeading("Camera")
             VStack(spacing: DS.Space.space8) {
-                ReadoutRow(
-                    title: "Battery",
-                    value: controller.properties.batteryPercent.map {
-                        "\($0)%" + (controller.properties.onExternalPower == true ? " · external power" : "")
-                    })
-                ReadoutRow(title: "Card", value: controller.storageLabel)
+                ReadoutRow(title: "Battery", value: controller.batteryLabel)
+                ForEach(controller.cardLines, id: \.title) { line in
+                    ReadoutRow(title: line.title, value: line.value)
+                }
+                if controller.cardLines.isEmpty {
+                    ReadoutRow(title: "Card", value: nil)
+                }
                 ReadoutRow(title: "Format", value: controller.formatLabel.isEmpty ? nil : controller.formatLabel)
-                ReadoutRow(title: "Lens", value: controller.properties.focalLength)
-                if let mode = controller.properties.exposureMode {
+                ReadoutRow(title: "Lens", value: controller.focalLengthLabel)
+                if let mode = controller.readings.exposureMode {
                     ReadoutRow(title: "Exposure mode", value: mode)
                 }
             }
-            if controller.properties.warningStatus.isOverheating {
-                Label("Camera temperature warning", systemImage: "thermometer.high")
+            if let warning = controller.warningLabel {
+                Label(warning, systemImage: "exclamationmark.triangle")
                     .font(DS.Typography.bodyMd)
                     .foregroundStyle(Theme.warning)
             }
-            Text("ISO, shutter, iris, white balance and focus are along the bottom of the picture.")
+            HStack {
+                Button("Set camera clock") { controller.setCameraClock() }
+                    .disabled(controller.isRecording == true)
+                    .help("Sets the camera's date and time to this Mac's. Not while recording.")
+                Spacer()
+            }
+            Text("ISO, shutter, iris, white balance and focus are along the bottom of the picture. Recording time left is an estimate.")
                 .font(DS.Typography.labelSm)
                 .foregroundStyle(Theme.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -873,12 +1195,12 @@ private struct PictureSection: View {
             LabeledRow("Size") {
                 EdgeSegmented(
                     title: "Size", selection: $controller.streamPreset,
-                    options: LiveViewStreamPreset.allCases.map { (value: $0, label: $0.rawValue) })
+                    options: StreamSize.allCases.map { (value: $0, label: $0.label) })
             }
             LabeledRow("Detail") {
                 EdgeSegmented(
                     title: "Detail", selection: $controller.qualityBias,
-                    options: LiveViewQualityBias.allCases.map { (value: $0, label: $0.settingsLabel) })
+                    options: StreamDetail.allCases.map { (value: $0, label: $0.label) })
             }
             LabeledRow("Rotate") {
                 EdgeSegmented(
@@ -888,6 +1210,24 @@ private struct PictureSection: View {
             .help("Turns the picture on this Mac only. ⌘[ and ⌘] turn it a quarter turn.")
             if controller.previewRotation == .auto {
                 AutoRotationNote()
+            }
+            if !controller.cameraZoomChoices.isEmpty {
+                LabeledRow("Cam zoom") {
+                    Picker("Camera zoom", selection: Binding(
+                        get: {
+                            controller.cameraZoomChoices.first { $0.value.sameNumber(as: controller.cameraZoom ?? .unsigned(.max)) }?.value
+                                ?? controller.cameraZoomChoices[0].value
+                        },
+                        set: { controller.setCameraZoom($0) }
+                    )) {
+                        ForEach(controller.cameraZoomChoices) { choice in
+                            Text(choice.label).tag(choice.value)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                .help("The camera's own zoom: real sensor pixels, steps shown as the camera's numbers. Viewfinder sets it back to the first step before recording. Parameters unverified on a real ZR.")
             }
             Toggle("Hide picture, keep control", isOn: $controller.pictureHidden)
                 .help("Stops live view to save camera heat and Wi-Fi. ⇧⌘H")
@@ -913,6 +1253,7 @@ private struct AutoRotationNote: View {
 /// LUT, exposure and focus assists, scopes and guides (OpenZCine's monitoring tools).
 private struct MonitoringSection: View {
     @EnvironmentObject private var monitor: MonitorSettings
+    @EnvironmentObject private var controller: CameraController
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.space12) {
@@ -956,7 +1297,7 @@ private struct MonitoringSection: View {
             if monitor.options.peaking {
                 HStack(spacing: DS.Space.space8) {
                     Picker("Color", selection: $monitor.options.peakingColor) {
-                        ForEach(MonitorPeakingColor.allCases) { color in
+                        ForEach(PeakingColour.allCases) { color in
                             Text(color.rawValue).tag(color)
                         }
                     }
@@ -964,7 +1305,7 @@ private struct MonitoringSection: View {
                     .fixedSize()
                     EdgeSegmented(
                         title: "Sensitivity", selection: $monitor.options.peakingSensitivity,
-                        options: MonitorPeakingSense.allCases.map { (value: $0, label: $0.rawValue) })
+                        options: PeakingSensitivity.allCases.map { (value: $0, label: $0.rawValue) })
                 }
                 .padding(.leading, DS.Space.space20)
             }
@@ -988,8 +1329,21 @@ private struct MonitoringSection: View {
             Toggle("False color", isOn: $monitor.options.falseColor)
             if monitor.options.falseColor {
                 Picker("Scale", selection: $monitor.options.falseColorScale) {
-                    ForEach(MonitorFalseColorSelection.allCases, id: \.self) { scale in
+                    ForEach(FalseColourScale.allCases, id: \.self) { scale in
                         Text(scale.menuLabel).tag(scale)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .padding(.leading, DS.Space.space20)
+            }
+
+            Toggle("Broadcast safe", isOn: $monitor.options.broadcastSafe)
+                .help("Marks levels outside the legal range for broadcast.")
+            if monitor.options.broadcastSafe {
+                Picker("Limits", selection: $monitor.options.broadcastSafeRule) {
+                    ForEach(BroadcastSafeRule.allCases) { rule in
+                        Text(rule.label).tag(rule)
                     }
                 }
                 .labelsHidden()
@@ -1014,17 +1368,59 @@ private struct MonitoringSection: View {
                 scopeToggle("Thirds", $monitor.options.grid)
                 scopeToggle("Center", $monitor.options.centerMark)
             }
-            LabeledRow("Frame") {
-                Picker("Frame guide", selection: $monitor.options.frameGuide) {
-                    ForEach(FrameGuide.allCases) { guide in
-                        Text(guide.label).tag(guide)
+            ForEach(0..<MonitorOptions.guideCount, id: \.self) { slot in
+                GuideSlotEditor(guide: $monitor.options.guides[slot], number: slot + 1)
+            }
+
+            SubHeading("View")
+            HStack(spacing: DS.Space.space6) {
+                scopeToggle("Flip H", $monitor.options.flipHorizontal)
+                scopeToggle("Flip V", $monitor.options.flipVertical)
+            }
+            .help("Mirrors the picture for a rig that flips it. AF boxes and click-to-focus follow.")
+            LabeledRow("Squeeze") {
+                Picker("De-squeeze", selection: $monitor.options.desqueeze) {
+                    ForEach(MonitorOptions.desqueezeFactors, id: \.self) { factor in
+                        Text(factor <= 1 ? "Off" : MonitorSettings.factorLabel(factor)).tag(factor)
                     }
                 }
                 .labelsHidden()
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .help("Stretches an anamorphic picture back to its shape.")
+            LabeledRow("Magnify") {
+                Picker(
+                    "Magnify",
+                    selection: Binding(
+                        get: { monitor.magnify },
+                        set: { monitor.setMagnify($0, centre: controller.feed.focusCentre) })
+                ) {
+                    Text("Off").tag(1.0)
+                    ForEach(MonitorSettings.magnifyLevels, id: \.self) { level in
+                        Text(MonitorSettings.magnifyLabel(level)).tag(level)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .help("Zooms the picture on this Mac around the focus point (⌥⌘9). For real sensor pixels use the camera's own zoom in Camera Tools.")
 
-            Text("Drawn on this Mac only. Nothing reaches the camera or the recording. ⌥⌘1 to ⌥⌘7 switch the assists and scopes.")
+            SubHeading("Snapshot")
+            HStack(spacing: DS.Space.space8) {
+                Button("Save Snapshot") { Snapshot.save(controller: controller) }
+                    .disabled(!controller.isConnected)
+                Toggle("With scopes", isOn: $monitor.options.snapshotScopes)
+            }
+            .help("Saves the picture as shown, with guides, settings and timecode burned in (⌥⌘S).")
+
+            SubHeading("From the camera")
+            HStack(spacing: DS.Space.space6) {
+                scopeToggle("Virtual horizon", $monitor.showHorizon)
+                    .help("The camera's level as a bar across the middle of the picture (⌥⌘0)")
+                scopeToggle("Audio meters", $monitor.showAudioMeters)
+            }
+
+            Text("Drawn on this Mac only. Nothing reaches the camera or the recording. ⌥⌘1 to ⌥⌘8 switch the assists and scopes, ⌥⌘0 the virtual horizon.")
                 .font(DS.Typography.labelSm)
                 .foregroundStyle(Theme.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1040,7 +1436,7 @@ private struct MonitoringSection: View {
     }
 }
 
-private struct SubHeading: View {
+struct SubHeading: View {
     let title: String
     init(_ title: String) { self.title = title }
 
@@ -1055,7 +1451,7 @@ private struct SubHeading: View {
 }
 
 /// A label column and a control, aligned down the inspector.
-private struct LabeledRow<Control: View>: View {
+struct LabeledRow<Control: View>: View {
     let title: String
     @ViewBuilder var control: Control
 
@@ -1076,7 +1472,7 @@ private struct LabeledRow<Control: View>: View {
     }
 }
 
-private struct ReadoutRow: View {
+struct ReadoutRow: View {
     let title: String
     let value: String?
 
@@ -1110,7 +1506,8 @@ struct LUTMenuItems: View {
         ) {
             Text("None").tag("")
             Text("N-Log → Rec.709 (generated)").tag("nlog709")
-            ForEach(BuiltInLook.allCases) { look in
+            Text("Log3G10 → Rec.709 (generated, for R3D NE)").tag("log3g10709")
+            ForEach(CreativeLook.allCases) { look in
                 Text("Look: \(look.rawValue)").tag("look:" + look.rawValue)
             }
             ForEach(monitor.importedLUTs, id: \.self) { file in
@@ -1136,6 +1533,156 @@ struct SignalPickerItems: View {
         ForEach(MonitorSignal.allCases) { signal in
             Text(signal == .auto ? "Auto (\((monitor.cameraTransfer ?? .rec709).label))" : signal.label)
                 .tag(signal)
+        }
+    }
+}
+
+/// One frame-guide slot: its ratio, and when on, its colour, shading and position.
+private struct GuideSlotEditor: View {
+    @Binding var guide: FrameGuideSpec
+    let number: Int
+    @State private var styling = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.space6) {
+            LabeledRow("Frame \(number)") {
+                HStack(spacing: DS.Space.space6) {
+                    Picker("Frame guide \(number)", selection: $guide.ratio) {
+                        ForEach(FrameGuide.allCases) { ratio in
+                            Text(ratio.label).tag(ratio)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if guide.ratio != .off {
+                        Button {
+                            styling.toggle()
+                        } label: {
+                            Image(systemName: styling ? "chevron.up" : "slider.horizontal.3")
+                                .frame(width: DS.Space.space20, height: DS.Space.space20)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(StripIconButtonStyle())
+                        .help("Colour, shading and position of guide \(number)")
+                        .accessibilityLabel(styling ? "Hide guide \(number) style" : "Guide \(number) style")
+                    }
+                }
+            }
+            if guide.ratio == .custom {
+                LabeledRow("Ratio") {
+                    TextField("Width to height", value: $guide.customRatio, format: .number.precision(.fractionLength(0...3)))
+                        .frame(width: DS.Space.space48 + DS.Space.space16)
+                    Text(": 1").foregroundStyle(Theme.inkSecondary)
+                }
+                .help("Width to height, from 0.2 to 5. 2.76 is Ultra Panavision.")
+            }
+            if styling, guide.ratio != .off {
+                VStack(alignment: .leading, spacing: DS.Space.space6) {
+                    LabeledRow("Colour") {
+                        Picker("Line colour", selection: $guide.colour) {
+                            ForEach(GuideColour.allCases) { colour in
+                                Text(colour.rawValue).tag(colour)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    LabeledRow("Line") {
+                        Slider(value: $guide.opacity, in: 0.1...1).accessibilityLabel("Line opacity")
+                    }
+                    LabeledRow("Shade") {
+                        Slider(value: $guide.shade, in: 0...1).accessibilityLabel("Shading outside the guide")
+                    }
+                    LabeledRow("Left–right") {
+                        Slider(value: $guide.offsetX, in: -1...1).accessibilityLabel("Horizontal position")
+                    }
+                    LabeledRow("Up–down") {
+                        Slider(value: $guide.offsetY, in: -1...1).accessibilityLabel("Vertical position")
+                    }
+                    if guide.offsetX != 0 || guide.offsetY != 0 {
+                        Button("Centre guide \(number)") {
+                            guide.offsetX = 0
+                            guide.offsetY = 0
+                        }
+                    }
+                }
+                .padding(.leading, DS.Space.space8)
+            }
+        }
+    }
+}
+
+extension LiveFeed {
+    /// The camera's selected AF point, normalised (top left origin); nil when none is reported.
+    var focusCentre: CGPoint? {
+        guard let focus, focus.width > 0, focus.height > 0, !focus.boxes.isEmpty else { return nil }
+        let box = focus.boxes.indices.contains(focus.selected) ? focus.boxes[focus.selected] : focus.boxes[0]
+        return CGPoint(x: CGFloat(box.centerX) / CGFloat(focus.width), y: CGFloat(box.centerY) / CGFloat(focus.height))
+    }
+}
+
+extension MonitorSettings {
+    /// "2×", "1.5×".
+    static func magnifyLabel(_ level: Double) -> String { factorLabel(level) }
+
+    static func factorLabel(_ factor: Double) -> String {
+        let text = factor.rounded() == factor ? String(Int(factor)) : String(format: "%g", factor)
+        return text + "×"
+    }
+
+    static func guideLabel(_ guide: FrameGuideSpec) -> String {
+        guide.ratio == .custom
+            ? String(format: "%g:1", (guide.customRatio * 100).rounded() / 100) : guide.ratio.label
+    }
+}
+
+/// What stops a take, under the top edge: no card, a full or nearly full card, a low battery, a
+/// refused Record, a camera warning. Shown only while a condition holds; each can be dismissed
+/// until it changes.
+private struct WarningsBar: View {
+    @EnvironmentObject private var controller: CameraController
+    @State private var dismissed: Set<String> = []
+
+    var body: some View {
+        let warnings = controller.onSetWarnings.filter { !dismissed.contains($0.id) }
+        if !warnings.isEmpty {
+            VStack(spacing: 0) {
+                HStack(spacing: DS.Space.space16) {
+                    ForEach(warnings) { warning in
+                        HStack(spacing: DS.Space.space6) {
+                            Image(systemName: warning.symbol).accessibilityHidden(true)
+                            Text(warning.text.uppercased()).lineLimit(1).fixedSize()
+                            Button {
+                                dismissed.insert(warning.id)
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .frame(width: DS.Space.space16, height: DS.Space.space16)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(StripIconButtonStyle())
+                            .accessibilityLabel("Dismiss \(warning.text)")
+                        }
+                        .font(.edgePrint)
+                        .foregroundStyle(Theme.warning)
+                        .help(warning.detail)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Warning: \(warning.text). \(warning.detail)")
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, DS.Space.space12)
+                .frame(height: Theme.bottomStripHeight - DS.Space.space8)
+                .frame(maxWidth: .infinity)
+                // A colour background reaches into the title-bar safe area by default, which this
+                // bar sits just inside; it would paint over the top strip.
+                .background(Theme.strip, ignoresSafeAreaEdges: [])
+                Seam()
+            }
+            .onChange(of: warnings.map(\.id)) { _, ids in
+                // A dismissed warning that cleared can come back next time.
+                dismissed.formIntersection(Set(controller.onSetWarnings.map(\.id)))
+                _ = ids
+            }
         }
     }
 }

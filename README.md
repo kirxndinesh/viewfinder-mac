@@ -295,7 +295,7 @@ name and copyright appear only as their length unless you pass `--show-text`.
 
 ## Status and known issues
 
-Version 0.2.0. It works, and it has been used with a real ZR, but it is young.
+Version 0.2.1. It works, and it has been used with a real ZR, but it is young.
 
 - Builds with the Swift 6.3 command line tools on macOS 26 (Apple Silicon).
 - `Tools/test.sh` runs every test in the package, and all pass (see [Tests and the probe](#tests-and-the-probe)).

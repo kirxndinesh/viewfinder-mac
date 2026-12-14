@@ -17,8 +17,9 @@ if [ -f Resources/AppIcon.icns ]; then
   cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
   /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP/Contents/Info.plist"
 fi
-cp Vendor/OpenCine/LICENSE "$APP/Contents/Resources/OpenCine-LICENSE.txt"
-cp Vendor/OpenCine/NOTICE "$APP/Contents/Resources/OpenCine-NOTICE.txt"
+# The licence, and the notices for code adapted from OpenCine (Apache-2.0).
+cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
+cp NOTICE "$APP/Contents/Resources/NOTICE.txt"
 
 # Ad-hoc signature: enough for this Mac. macOS asks once for Local Network access on first connect.
 codesign --force --sign - --timestamp=none "$APP"

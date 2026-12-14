@@ -35,7 +35,7 @@ private struct FilmLeader: View {
                 Spacer(minLength: DS.Space.space32)
 
                 VStack(alignment: .leading, spacing: DS.Space.space16) {
-                    Text("On the camera")
+                    Text("For Wi-Fi, on the camera")
                         .font(DS.Typography.titleSm)
                         .accessibilityAddTraits(.isHeader)
                     CameraStep(
@@ -53,7 +53,7 @@ private struct FilmLeader: View {
 
                 Spacer(minLength: DS.Space.space32)
 
-                Text("Built on OpenCine. Works with Nikon Z cameras that offer Connect to computer.")
+                Text("Works with Nikon Z cameras over Wi-Fi or USB-C.")
                     .font(DS.Typography.labelSm)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, DS.Space.space24)
@@ -147,8 +147,9 @@ private struct ConnectPanel: View {
     }
 }
 
-/// The decision: which camera. Address first (most returning connections are one press of
-/// Return), then cameras that advertise themselves on this network.
+/// The decision: which camera. A camera on the cable first (nothing to type), then the address
+/// (most returning Wi-Fi connections are one press of Return), then cameras that advertise
+/// themselves on this network.
 private struct ChooseCameraStep: View {
     @EnvironmentObject private var controller: CameraController
 
@@ -169,7 +170,7 @@ private struct ChooseCameraStep: View {
                             .font(DS.Typography.bodyMd)
                             .foregroundStyle(Theme.ink)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("Try again") { controller.connect(to: controller.currentHostLabel) }
+                        Button("Try again") { controller.retryConnection() }
                             .controlSize(.regular)
                     }
                 }
@@ -180,6 +181,8 @@ private struct ChooseCameraStep: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Connection failed")
             }
+
+            USBCameraSection()
 
             VStack(alignment: .leading, spacing: DS.Space.space8) {
                 Text("Camera address")
@@ -252,11 +255,6 @@ private struct ChooseCameraStep: View {
                                         .foregroundStyle(Theme.inkSecondary)
                                 }
                                 Spacer()
-                                if let holder = camera.heldByLabel {
-                                    Label(holder, systemImage: "exclamationmark.triangle.fill")
-                                        .font(DS.Typography.bodySm)
-                                        .foregroundStyle(Theme.warning)
-                                }
                                 Button("Connect") { controller.connect(to: camera.ip) }
                                     .disabled(controller.isWorking)
                             }
@@ -273,13 +271,76 @@ private struct ChooseCameraStep: View {
     }
 }
 
+/// Nikon cameras on this Mac's USB ports, and what the camera needs to show up here.
+private struct USBCameraSection: View {
+    @EnvironmentObject private var controller: CameraController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.space12) {
+            Text("USB-C")
+                .font(DS.Typography.labelMd)
+                .foregroundStyle(Theme.inkSecondary)
+            VStack(spacing: 0) {
+                if controller.usbCameras.isEmpty {
+                    Text(
+                        "No camera plugged in. On the camera, set Network menu → USB to MTP/PTP, then plug it into this Mac with a USB-C data cable. Viewfinder connects as soon as it's plugged in."
+                    )
+                    .font(DS.Typography.bodySm)
+                    .foregroundStyle(Theme.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(DS.Space.space16)
+                } else {
+                    ForEach(Array(controller.usbCameras.enumerated()), id: \.element.id) { index, camera in
+                        if index > 0 { Seam() }
+                        HStack(spacing: DS.Space.space12) {
+                            Image(systemName: "cable.connector")
+                                .foregroundStyle(Theme.inkSecondary)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: DS.Space.space2) {
+                                Text(camera.name)
+                                    .font(DS.Typography.labelLg)
+                                    .foregroundStyle(Theme.ink)
+                                Text(Self.status(camera))
+                                    .font(DS.Typography.bodySm)
+                                    .foregroundStyle(Theme.inkSecondary)
+                            }
+                            Spacer()
+                            Button("Connect") { controller.connectUSB(camera) }
+                                .disabled(controller.isWorking)
+                        }
+                        .padding(.horizontal, DS.Space.space16)
+                        .padding(.vertical, DS.Space.space12)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            .background(Theme.cell, in: DS.Radius.shape(DS.Radius.radiusContainer))
+            .overlay(DS.Radius.shape(DS.Radius.radiusContainer).strokeBorder(Theme.edge))
+            Text(
+                "Over the cable the picture arrives sooner and steadier than on Wi-Fi, and recording still works. Set the camera's Setup menu → USB connection priority to Shooting so its own screen stays on. If Photos or Image Capture opens when you plug in, quit it."
+            )
+            .font(DS.Typography.bodySm)
+            .foregroundStyle(Theme.inkSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private static func status(_ camera: USBCameraEntry) -> String {
+        if (1...99).contains(camera.cardScanPercent) {
+            return "macOS is reading the memory card, \(camera.cardScanPercent)%"
+        }
+        return camera.sessionReady ? "Ready" : "Plugged in"
+    }
+}
+
 private struct WorkingStep: View {
     @EnvironmentObject private var controller: CameraController
     let message: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.space24) {
-            Text("Connecting to \(controller.currentHostLabel)")
+            Text(controller.connectingTitle)
                 .font(DS.Typography.headlineLg)
                 .foregroundStyle(Theme.ink)
                 .accessibilityAddTraits(.isHeader)

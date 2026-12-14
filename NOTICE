@@ -3,12 +3,36 @@ Copyright 2026 Viewfinder contributors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
-This product includes OpenCine (https://github.com/erik-sutton95/OpenCine),
+Parts of this product are adapted from OpenCine (https://github.com/erik-sutton95/OpenCine),
 Copyright 2026 Erik Sutton and OpenCine contributors, licensed under the Apache License,
-Version 2.0. It is vendored unmodified in Vendor/OpenCine at revision
-80247e711f82520f64fb2d35420eba78ca353268. Its notices, including the third-party software it
-carries, are in Vendor/OpenCine/NOTICE and Vendor/OpenCine/THIRD-PARTY-NOTICES.md. The built app
-carries OpenCine's LICENSE and NOTICE in Contents/Resources.
+Version 2.0, at revision 80247e711f82520f64fb2d35420eba78ca353268. OpenCine itself is not
+included. The adapted parts are:
+
+- Sources/ZRRemote/MacUSBCameraTransport.swift, derived from OpenCine's
+  Sources/OpenCineNikon/USBCameraTransport.swift and modified to run on macOS through
+  ImageCaptureCore, over Viewfinder's own PTP layer. Its header states the changes.
+- In Sources/ViewfinderPicture: AssistOptions, DisplayLook, FalseColour, LUTCube,
+  PictureCompositor, PictureEffects, PictureMapCache, PictureRenderer, PictureTransfer, ScopeTap
+  and SignalLevels. They are adapted in part from OpenCine's picture code (OpenCineMedia,
+  OpenCineApple and OpenCineNikon: transfer curves, scope maths and sampling, false colour,
+  peaking, zebras, .cube LUTs and the generated log-to-Rec.709 looks), reduced to what Viewfinder
+  uses. Each file's header names the OpenCine source it adapts.
+- Tests/ViewfinderPictureTests/OpenCineBaselines holds output recorded from OpenCine at that
+  revision, used only as test data.
+
+The attribution notices in OpenCine's NOTICE that pertain to these parts follow, quoted
+without changes except omissions marked [...]:
+
+  OpenCineMedia moves media math out of OpenPocketCine and OpenInstaCine (Apache 2.0, same
+  authors). The `.cube` parser (`CubeLUT`), `FrameRateSampler`, the custom LUT index and the
+  traffic-light meter are adapted from OpenZCine (Apache 2.0, same authors), as are the merged
+  CubeLUT and frame-rate tests.
+
+  Transfer curve constants are implemented from published specifications: ITU-R BT.709-6,
+  ITU-R BT.2100 and BT.2408 (HLG); [...]
+
+  Nikon integration (OpenCineNikon)
+  Sources moved from OpenZCine (Apache 2.0, same authors).
 
 Nikon, Nikon Z and ZR are trademarks of Nikon Corporation. Viewfinder is an independent project
 and is not affiliated with, endorsed by or supported by Nikon.

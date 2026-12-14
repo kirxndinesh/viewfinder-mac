@@ -1,20 +1,20 @@
-import OpenCineMedia
 import SwiftUI
+import ViewfinderPicture
 
-// Scope panels and framing guides. The numbers come from OpenCine's `ScopeSampler`; these views
-// only draw them. Panels sit upright over the picture whatever its rotation.
+// Scope panels and framing guides. The numbers come from the picture module's `ScopeTap`; these
+// views only draw them. Panels sit upright over the picture whatever its rotation.
 
 /// The enabled scopes in a row along the bottom of the picture, shrunk to fit its width.
 struct ScopesOverlay: View {
-    @EnvironmentObject private var feed: LiveFeed
+    @EnvironmentObject private var scopes: ScopeFeed
     @EnvironmentObject private var monitor: MonitorSettings
     /// The width the row may use.
     let maxWidth: CGFloat
 
     var body: some View {
         let options = monitor.options
-        if options.scopeCount > 0, let bundle = feed.scopes {
-            let levels = ScopeLevels.table(transfer: bundle.transfer, clipByte: bundle.clipByte)
+        if options.scopeCount > 0, let bundle = scopes.bundle {
+            let levels = LevelAxis.table(for: bundle.transfer, clipByte: bundle.clipByte)
             let wide = [options.histogram, options.waveform, options.parade].filter { $0 }.count
             // The vectorscope stays square; the others share what is left, 120 to 240 points each.
             let square: CGFloat = options.vectorscope ? min(140, max(100, maxWidth / 4)) : 0
@@ -25,17 +25,17 @@ struct ScopesOverlay: View {
             HStack(alignment: .bottom, spacing: 0) {
                 if options.histogram {
                     ScopePanel(title: "Histogram", size: CGSize(width: width, height: height)) {
-                        HistogramScope(display: bundle.histogramDisplay)
+                        HistogramScope(display: bundle.histogramCurves)
                     }
                 }
                 if options.waveform {
                     ScopePanel(title: "Waveform", size: CGSize(width: width, height: height)) {
-                        WaveformScope(points: bundle.samples.points, levels: levels)
+                        WaveformScope(points: bundle.points, levels: levels)
                     }
                 }
                 if options.parade {
                     ScopePanel(title: "Parade", size: CGSize(width: width, height: height)) {
-                        ParadeScope(points: bundle.samples.points, levels: levels)
+                        ParadeScope(points: bundle.points, levels: levels)
                     }
                 }
                 if options.vectorscope {
@@ -46,20 +46,6 @@ struct ScopesOverlay: View {
             }
             .frame(maxWidth: maxWidth, alignment: .leading)
         }
-    }
-}
-
-/// Where each 8-bit code sits on the 0...100 waveform axis for a transfer, cached per transfer.
-@MainActor
-enum ScopeLevels {
-    private static var cache: [String: [Float]] = [:]
-
-    static func table(transfer: MonitorTransfer, clipByte: Int) -> [Float] {
-        let key = "\(transfer.rawValue)/\(clipByte)"
-        if let table = cache[key] { return table }
-        let table = ScopeLevelAxis(transfer: transfer, clipByte: clipByte).table
-        cache[key] = table
-        return table
     }
 }
 
@@ -114,8 +100,8 @@ private func drawLevelGrid(_ context: GraphicsContext, size: CGSize, columns: In
     }
 }
 
-private struct HistogramScope: View {
-    let display: ScopeHistogramDisplay
+struct HistogramScope: View {
+    let display: HistogramCurves
 
     var body: some View {
         Canvas { context, size in
@@ -153,8 +139,8 @@ private struct HistogramScope: View {
     }
 }
 
-private struct WaveformScope: View {
-    let points: [ScopePoint]
+struct WaveformScope: View {
+    let points: [TapPoint]
     let levels: [Float]
 
     var body: some View {
@@ -173,7 +159,7 @@ private struct WaveformScope: View {
 }
 
 private struct ParadeScope: View {
-    let points: [ScopePoint]
+    let points: [TapPoint]
     let levels: [Float]
 
     var body: some View {
@@ -204,7 +190,7 @@ private struct ParadeScope: View {
 }
 
 private struct VectorScope: View {
-    let points: [ScopePoint]
+    let points: [TapPoint]
 
     /// 75% colour bar targets, placed with the same Rec.709 Cb/Cr maths as the trace.
     private static let targets: [(String, UInt8, UInt8, UInt8)] = [
@@ -241,7 +227,7 @@ private struct VectorScope: View {
             context.stroke(skin, with: .color(Color.orange.opacity(0.55)), lineWidth: 0.75)
 
             for (label, r, g, b) in Self.targets {
-                let chroma = ScopeChroma.rec709(red: r, green: g, blue: b)
+                let chroma = VectorscopeChroma.rec709(red: r, green: g, blue: b)
                 let spot = position(cb: chroma.cb, cr: chroma.cr)
                 context.stroke(
                     Path(CGRect(x: spot.x - 3, y: spot.y - 3, width: 6, height: 6)),
@@ -253,7 +239,7 @@ private struct VectorScope: View {
 
             var trace = Path()
             for point in points {
-                let chroma = ScopeChroma.rec709(red: point.red, green: point.green, blue: point.blue)
+                let chroma = VectorscopeChroma.rec709(red: point.red, green: point.green, blue: point.blue)
                 let spot = position(cb: chroma.cb, cr: chroma.cr)
                 trace.addRect(CGRect(x: spot.x - 0.6, y: spot.y - 0.6, width: 1.2, height: 1.2))
             }
@@ -270,20 +256,21 @@ struct GuidesOverlay: View {
 
     var body: some View {
         Canvas { context, _ in
-            var area = rect
-            if let ratio = options.frameGuide.ratio, rect.width > 0, rect.height > 0 {
-                if rect.width / rect.height > ratio {
-                    area.size.width = rect.height * ratio
-                    area.origin.x = rect.midX - area.width / 2
-                } else {
-                    area.size.height = rect.width / ratio
-                    area.origin.y = rect.midY - area.height / 2
-                }
+            let guides = options.guides.compactMap { guide in guide.area(in: rect).map { (guide, $0) } }
+            // Shading first, so no guide's shade dims another guide's line.
+            for (guide, area) in guides where guide.shade > 0.001 {
                 var outside = Path(rect)
                 outside.addRect(area)
-                context.fill(outside, with: .color(.black.opacity(0.5)), style: FillStyle(eoFill: true))
-                context.stroke(Path(area), with: .color(.white.opacity(0.75)), lineWidth: 1)
+                context.fill(
+                    outside, with: .color(.black.opacity(min(guide.shade, 1))), style: FillStyle(eoFill: true))
             }
+            for (guide, area) in guides {
+                context.stroke(
+                    Path(area), with: .color(guide.colour.lineColour.opacity(min(max(guide.opacity, 0.1), 1))),
+                    lineWidth: 1)
+            }
+            // Thirds divide the first guide shown, or the whole picture.
+            let area = guides.first?.1 ?? rect
             if options.grid {
                 var grid = Path()
                 for step in 1...2 {
@@ -307,5 +294,19 @@ struct GuidesOverlay: View {
             }
         }
         .allowsHitTesting(false)
+    }
+}
+
+extension GuideColour {
+    /// Guide lines are drawn over the picture in the operator's chosen colour.
+    var lineColour: Color {
+        switch self {
+        case .white: .white
+        case .yellow: Color(red: 1, green: 0.85, blue: 0.2)
+        case .cyan: Color(red: 0.3, green: 0.9, blue: 1)
+        case .green: Color(red: 0.3, green: 0.95, blue: 0.4)
+        case .red: Color(red: 1, green: 0.3, blue: 0.3)
+        case .blue: Color(red: 0.35, green: 0.55, blue: 1)
+        }
     }
 }

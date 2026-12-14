@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Live view and remote for the Nikon ZR, on a Mac.</b><br>
-  A free, open-source wireless monitor and remote for Nikon Z cameras, for macOS 14 and later.
+  A free, open-source monitor and remote for Nikon Z cameras, over Wi-Fi or USB-C, for macOS 14 and later.
 </p>
 
 <p align="center">
@@ -15,10 +15,12 @@
 </p>
 
 Viewfinder turns a Mac into a monitor and remote for a Nikon ZR (and other Nikon Z bodies) over
-Wi-Fi. You see the picture as the camera sees it, judge it with proper monitoring tools, start and
+Wi-Fi or a USB-C cable. You see the picture as the camera sees it, judge it with proper monitoring tools, start and
 stop recording, and change exposure without touching the camera.
 
 - **Live view** with size and detail presets, rotation that follows the body, and click-to-focus.
+- **Wi-Fi or USB-C:** the camera's own network, a shared one, or a cable, which is steadier and
+  still lets the camera record.
 - **Record** start and stop, always sent as an explicit command from the state the camera reports.
 - **Exposure:** ISO, shutter angle or speed, iris, white balance and focus mode, each a menu along
   the bottom of the picture.
@@ -27,9 +29,8 @@ stop recording, and change exposure without touching the camera.
 - **Status:** tally, timecode, frame rate, battery, card, format, lens and temperature warnings.
 - **Keyboard first:** every action has a shortcut and works with the sidebar hidden.
 
-It is a small SwiftUI app around [OpenCine](https://github.com/erik-sutton95/OpenCine), the
-open-source camera library behind the [OpenZCine](https://github.com/erik-sutton95/OpenZCine)
-phone apps. See [How it's built](#how-its-built).
+It is a native SwiftUI app with its own camera layer and picture pipeline, written for this app.
+See [How it's built](#how-its-built).
 
 > Viewfinder is an independent project. It is not made, endorsed or supported by Nikon.
 
@@ -52,14 +53,30 @@ phone apps. See [How it's built](#how-its-built).
 
 ## Requirements
 
-- macOS 14 Sonoma or later. Tested on Apple silicon (macOS 26).
-- The Xcode command line tools, with Swift 6 (`xcode-select --install`). Full Xcode isn't needed.
+- macOS 14 Sonoma or later, on Apple silicon or Intel. Tested on Apple silicon (macOS 26); the
+  Intel build hasn't been tried on an Intel Mac yet.
+- To build from source: the Xcode command line tools, with Swift 6 (`xcode-select --install`).
+  Full Xcode isn't needed.
 - A Nikon ZR, or another Nikon Z body whose Network menu offers **Connect to computer**. Without
   a camera, the [simulator](#testing-without-a-camera) stands in.
+- For USB-C, a USB-C data cable. A charge-only cable doesn't carry data, so the camera never
+  shows up.
 
 ## Install
 
-There is no prebuilt download yet. Build it from source; it takes a minute or two:
+### Download
+
+Download the latest `Viewfinder-<version>.dmg` from
+[Releases](https://github.com/kirxndinesh/viewfinder-mac/releases), open it, and drag Viewfinder
+onto Applications. One app runs on both Apple silicon and Intel Macs.
+
+The download is signed ad hoc, not with an Apple Developer ID, so the first time you open it
+macOS says it can't check it for malicious software. Close that message, open System Settings →
+Privacy & Security, and click **Open Anyway** next to Viewfinder. After that it opens normally.
+
+### Build from source
+
+It takes a minute or two:
 
 ```bash
 git clone https://github.com/kirxndinesh/viewfinder-mac.git
@@ -74,7 +91,8 @@ open /Applications/Viewfinder.app
 
 `build-app.sh` builds a release binary, wraps it in `build/Viewfinder.app` with its icon and
 licences, and signs it ad hoc for your Mac. Because you built it yourself, macOS opens it without
-a Gatekeeper warning. (`./build-app.sh debug` builds a debug version.)
+a Gatekeeper warning. (`./build-app.sh debug` builds a debug version.) `Tools/make-dmg.sh` makes
+the download: a universal build in `build/Viewfinder-<version>.dmg`.
 
 The first time it connects, macOS asks for permission to find devices on the local network.
 Allow it. If you denied it, turn it back on in System Settings → Privacy & Security → Local
@@ -82,7 +100,8 @@ Network.
 
 ## Connect the camera
 
-On the camera, open the **Network menu → Connect to computer**. Then choose one of two ways:
+There are two links: Wi-Fi, below, or [a USB-C cable](#over-usb-c). For Wi-Fi, open the camera's
+**Network menu → Connect to computer**. Then choose one of two ways:
 
 1. **The camera's own Wi-Fi (access point).** The camera shows a network name and password. Join
    that network from the Mac's Wi-Fi menu, then connect to `192.168.1.1` (the default address).
@@ -114,6 +133,33 @@ the address field starts it over.
 Only one device can control the camera at a time. Disconnect the phone app before connecting the
 Mac.
 
+### Over USB-C
+
+The cable carries the same remote-control session as Wi-Fi, so the picture arrives sooner and
+steadier, and the camera still records. This is how RED Control, ZineControl and Parallax connect
+over a cable. It is not the camera's webcam mode (UVC), which stops the camera recording.
+
+1. On the camera, set **Network menu → USB** to **MTP/PTP**.
+2. Optional: set **Setup menu → USB connection priority** to **Shooting**, so the camera's own
+   screen stays on while it is plugged in.
+3. Plug the camera into the Mac with a USB-C data cable while Viewfinder is open, or open
+   Viewfinder with the camera plugged in. It connects by itself and the picture comes up first;
+   the readouts fill in a moment later.
+
+There is no pairing over the cable. After **Disconnect**, the camera stays listed under **USB-C**
+on the connect screen until you press **Connect** or plug it in again. If two cameras are plugged
+in at once, pick one there.
+
+macOS reads the camera's card before it lets any app talk to the camera, each time the cable goes
+in. Viewfinder starts that read the moment you plug in and shows its progress. It usually takes
+about 20 s; a card with more clips on it takes longer. If Photos or
+Image Capture opens when you plug in, quit it: only one app can use the camera's USB connection at
+a time. The camera may grey out its Wi-Fi while USB is set to MTP/PTP.
+
+Over USB-C, Size and Detail start at **Quality**, and the app remembers them apart from the Wi-Fi
+settings. If you unplug the cable, Viewfinder notices at once and tries three times to reconnect,
+in case you plug it back in.
+
 ## The window
 
 The picture fills the window on a neutral near-black ground, so nothing around it tints how you
@@ -139,8 +185,8 @@ never appears beside the picture.
 - **Record:** the button or ⌘R. It always sends an explicit start or stop, based on what the
   camera reports, never a blind toggle.
 - **Exposure:** the bottom strip's menus. Each lists what the camera advertises for its current
-  mode. Shutter changes stay on the camera's current circuit (angle or speed). OpenCine refuses a
-  value that would silently switch the circuit.
+  mode. Shutter changes stay on the camera's current circuit: the menu offers angles or speeds,
+  whichever the camera is set to.
 - **Focus:** click the picture to move the AF point. In AF-S, or in photo mode, this also runs
   AF. The camera's own AF boxes are drawn over the picture.
 - **Live view:** Size and Detail trade picture quality against frame rate. **Hide picture**
@@ -153,7 +199,8 @@ never appears beside the picture.
   it so the picture fills the window. A Record button appears in the top strip while it is
   hidden.
 - **Disconnect or quit:** ends live view and sends CloseSession so the camera frees its slot
-  straight away. It never stops a recording in progress.
+  straight away. Over USB-C there is no CloseSession: macOS keeps its own session with the camera
+  while the cable is in. It never stops a recording in progress.
 - **Connection log:** in the inspector and on the connect screen, with a copy button. Include it
   when reporting a problem.
 
@@ -164,7 +211,7 @@ in the inspector's Monitoring section and in the **Monitoring** menu, so they wo
 inspector hidden.
 
 - **LUT** (⌥⌘L turns the last one on and off):
-  - **N-Log → Rec.709 (generated)** is OpenCine's conversion, built from Nikon's published N-Log
+  - **N-Log → Rec.709 (generated)** is built in the app from Nikon's published N-Log
     specification. It is not Nikon's official LUT.
   - **Looks**: Mono, Contrast, Warm and Cool.
   - **Load .cube LUT…** adds your own 3D `.cube` files, up to 16 MB, for example Nikon's official
@@ -191,14 +238,16 @@ inspector hidden.
 
 OpenZCine's post-production features are left out: playback, the media browser, Frame.io and
 streaming. So are the anamorphic de-squeeze and the mirror flip, which would move the AF boxes.
-USB-C is not supported either, because OpenCine's USB transport is iOS-only.
 
 ## Testing without a camera
 
 `Tools/fake_zr.py` is a simulated ZR on PTP-IP port 15740. It needs only the Python 3 that ships
 with macOS. It does the handshake, pairing, property reads and writes with the camera's value
-lists, events, record start/stop, AF area and AF drive, storage info, and live view at 30 fps
-from test-pattern JPEGs that `Tools/make_frames.swift` renders on first run.
+lists (recording formats, codecs, tones, shutter, focus, audio, stabilisation), events, record
+start/stop, AF area, autofocus and manual focus drives with an end of travel, two cards, and live
+view at 30 fps from test-pattern JPEGs that `Tools/make_frames.swift` renders on first run. The
+live-view header carries a slowly rocking horizon and moving audio meters, and the body's clock
+starts four minutes slow so Set camera clock has something to fix.
 
 ```bash
 python3 Tools/fake_zr.py            # unpaired: shows PIN 4821, "confirms" on the body after 5 s
@@ -208,8 +257,14 @@ python3 Tools/fake_zr.py --paired   # skip pairing, as if the Mac was paired bef
 Then connect Viewfinder to `127.0.0.1`. The simulator logs every command it receives. To mimic
 someone turning the ISO dial on the body, run `kill -USR1 <pid>` and watch the app follow.
 `kill -USR2 <pid>` turns the body a quarter turn (landscape, vertical grip up, vertical grip
-down, upside down) for testing Auto rotation; `--orientation` sets where it starts. `--pin` and
-`--confirm-after` change the pairing.
+down, upside down) for testing Auto rotation; `--orientation` sets where it starts. `kill -HUP
+<pid>` during a recording makes the body stop on its own, as a full card would. The body starts in
+AF-F, where the app's focus drive is off; `--focus-mode af-s` starts it where drives work. `--pin`
+and `--confirm-after` change the pairing, and `--port` moves it off 15740. By default it describes
+only the settings that have a value list, which is what the current app was checked against;
+`--describe-all` describes every setting, as a real body does. Events go out on the event socket;
+`--event-delivery poll` queues them for GetEventEx instead, and `both` does both, since which one a
+ZR uses is not known.
 
 To test Search and a real network address instead of loopback, listen on all interfaces and
 advertise the simulator the way a camera does. Then press Search, or type the Mac's own IP:
@@ -219,17 +274,31 @@ python3 Tools/fake_zr.py --host 0.0.0.0
 dns-sd -R "Nikon ZR simulated" _ptp._tcp local 15740   # in a second terminal
 ```
 
-The simulator is written from OpenCine's protocol code and tests, not from a real camera, so it
-checks the app against what OpenCine expects. It can't find places where a real ZR differs. The
-screenshots above are of the simulator.
+The simulator was written from OpenCine's protocol code and tests (read as reference), not from a
+real camera, so it checks the app against what that code expects. It can't find places where a real ZR differs. The
+screenshots above are of the simulator. It speaks PTP-IP only, so USB-C needs a real camera.
+
+### Tests and the probe
+
+```bash
+Tools/test.sh                                       # every test in the package; the camera-layer ones start the simulator
+swift run vf-probe --host 127.0.0.1 --json probe.json
+```
+
+`Tools/test.sh` runs `swift test`; with only the Command Line Tools installed it also points the
+compiler at Swift Testing, which they ship outside the default paths. Each simulator test starts
+its own `fake_zr.py --describe-all` on a free port. `vf-probe` is a read-only first look at a
+camera: it lists everything the body advertises, describes and reads every setting, and reads the
+cards. It can only send read operations; that is enforced in code. `--app-mode` adds the one mode
+change the app makes to take control, and is off unless asked for. Text settings such as owner
+name and copyright appear only as their length unless you pass `--show-text`.
 
 ## Status and known issues
 
-Version 0.1.0. It works, and it has been used with a real ZR, but it is young.
+Version 0.2.1. It works, and it has been used with a real ZR, but it is young.
 
 - Builds with the Swift 6.3 command line tools on macOS 26 (Apple Silicon).
-- OpenCine's own `OpenCineNikon` suite (939 tests of the PTP-IP wire, pairing, live-view parsing
-  and command scheduling, against scripted cameras) passes.
+- `Tools/test.sh` runs every test in the package, and all pass (see [Tests and the probe](#tests-and-the-probe)).
 - Checked end to end against the simulator:
   - first-time pairing, including the dropped link and automatic reconnect;
   - reconnect after the camera vanishes;
@@ -251,33 +320,55 @@ Version 0.1.0. It works, and it has been used with a real ZR, but it is young.
     - turning on an assist that doesn't paint an area leaves its colours unchanged (checked at
       sample points on the test pattern);
     - the vectorscope puts the test pattern's bars on their targets;
-    - a 65-point `.cube` file passes OpenCine's importer and is resampled to 64, and a file in
+    - a 65-point `.cube` file passes the importer and is resampled to 64, and a file in
       the LUT folder shows up in the LUT menu;
     - the inspector hides and shows from the menu, ⌃⌘S and the top strip's button.
 - **First real-camera session (ZR firmware 1.11):** Search found the body, pairing and live
   view worked, and its settings read back. Rotation was checked on it: the body reported
   "vertical, grip down" and 90° turned the picture upright, which is what Auto picks. Recording
   and settings writes haven't been watched on the real body yet.
+- **USB-C on the real body (ZR firmware 1.11), two sessions, about 5½ minutes of live view:**
+  each connected about 20 s after the camera was plugged in. Live view ran at Quality, Auto
+  rotation followed the body between landscape and vertical, and pulling the cable was noticed at
+  once, followed by three reconnect tries. Live view stalled once (the camera answered deviceBusy
+  and the picture was back within a second); the second session ran 4 minutes without a stall.
+  Recording, settings writes and monitoring haven't been watched over USB-C yet.
 - **Monitoring hasn't been tried on the real body yet.** Signal Auto reads the movie tone
-  properties that OpenCine already polls, but the simulator doesn't report them, so that part is
-  untested. If the picture is N-Log and Auto still says Rec.709, pick N-Log by hand.
-- **Known issue on the real body:** live view restarts every 8 to 30 s, each time the camera
-  answers a frame request with deviceBusy. OpenCine's live-view pump treats any error after
-  start-up as a stall, so the picture freezes for 1.5 to 3.5 s while it restarts.
-- **Search uses its own Bonjour browser** (`BonjourCameraSearch.swift`), not OpenCine's.
-  OpenCine's `NikonAppleDiscoverySources.bonjour` returns nothing on macOS: it creates its
-  `NetServiceBrowser` on a Swift concurrency thread whose run loop never runs, so results are
-  never delivered. Worth reporting upstream.
+  properties the app polls, but the simulator doesn't report them, so that part is untested. If the picture is N-Log and Auto still says Rec.709, pick N-Log by hand.
+- **Seen on the real body (Wi-Fi) with the earlier, OpenCine-based build:** live view restarted every
+  8 to 30 s, each time the camera answered a frame request with deviceBusy, and the picture froze
+  for 1.5 to 3.5 s while it restarted. The app's own live-view loop skips a busy frame and asks
+  again 50 ms later; it restarts live view only after 6 s without a frame or 4 s of the same
+  frame. That hasn't been checked on the real body yet.
+- **Search uses its own Bonjour browser** (`BonjourCameraSearch.swift`), created and serviced on
+  the main run loop, so results arrive on macOS.
 
 ## How it's built
 
-Every byte sent to the camera comes from OpenCine's `OpenCineNikon` module, vendored unmodified in
-[`Vendor/OpenCine`](Vendor/OpenCine) at the exact revision OpenZCine pins (`80247e7`, see
-`Vendor/OpenCine/VENDORED_REVISION`). That covers the PTP-IP handshake, pairing, the live-view
-pump, keep-alive and the command queue. The monitoring tools are OpenCine's too
-(`OpenCineMedia` and `OpenCineApple`: the LUT, peaking, zebra and false colour compositor and the
-scope sampler). This repository adds the Mac shell: windows, controls, connection bookkeeping and
-drawing the scopes.
+Viewfinder has its own camera layer and picture pipeline, written for this app. Nothing in the
+package depends on another camera library.
+
+- `Sources/ViewfinderPTP` holds PTP datasets, PTP-IP and sessions, and the read-only gate the probe
+  uses.
+- `Sources/ViewfinderNikon` builds the Nikon side on it: pairing, the live-view loop and its
+  header, events from both channels, keep-alive, watched settings, the settings catalogue, focus
+  drive and the AF point, recording, stills, the card and the clock.
+- `Sources/ViewfinderPicture` is the picture pipeline: transfer curves, LUTs, false colour, peaking,
+  zebras, broadcast safe, geometry and the scope sampler. It uses Apple frameworks only.
+- `Sources/ZRRemote` is the Mac app: windows, controls, connection bookkeeping and drawing the
+  scopes.
+
+Over USB-C, the same session runs over `MacUSBCameraTransport.swift` instead of PTP-IP. It wraps
+each command in a PTP USB container and sends it through ImageCaptureCore's
+`ICCameraDevice.requestSendPTPCommand`.
+
+[OpenCine](https://github.com/erik-sutton95/OpenCine) (Apache-2.0) was the starting point. Its
+protocol code was read as reference for `docs/protocol-notes.md`, which cites it at revision
+`80247e7`. Some picture code in `ViewfinderPicture` and the USB device handling in
+`MacUSBCameraTransport.swift` are adapted from it; [NOTICE](NOTICE) lists those files, and each
+file's header names its source. OpenCine was vendored in this repository until the picture pipeline
+was checked against it. Its results at that revision are kept as test data, so the checks still run
+without it ([docs/picture-parity.md](docs/picture-parity.md)).
 
 | Path | What's in it |
 |---|---|
@@ -288,11 +379,19 @@ drawing the scopes.
 | `Sources/ZRRemote/Monitoring.swift` | monitoring settings, LUTs, and the renderer that draws the assists |
 | `Sources/ZRRemote/ScopeViews.swift` | histogram, waveform, parade, vectorscope and the frame guides |
 | `Sources/ZRRemote/BonjourCameraSearch.swift` | Search, with a Bonjour browser that works on macOS |
+| `Sources/ZRRemote/MacUSBCameraTransport.swift` | USB-C: finds Nikon cameras on USB and carries the session over ImageCaptureCore |
 | `Sources/ZRRemote/Theme.swift` | the app's colour and type roles, and its custom controls |
 | `Sources/ZRRemote/DesignTokens.swift` | generated from the design tokens; don't edit by hand |
+| `Sources/ViewfinderPTP` | Viewfinder's own camera layer: datasets, PTP-IP, sessions, the read-only gate |
+| `Sources/ViewfinderNikon` | the Nikon runtime on that layer: pairing, live view, events, focus, recording, stills, card, clock |
+| `Sources/ViewfinderPicture` | the picture pipeline: transfer curves, LUTs, assists, geometry, scopes |
+| `Sources/vf-probe` | the read-only probe |
+| `Tests/ViewfinderPTPTests` | tests for the camera layer, some against the simulator |
+| `Tests/ViewfinderPictureTests` | tests for the picture pipeline, including the checks against OpenCine's recorded output |
+| `Tests/ViewfinderAppTests` | tests for the app's own logic: saved settings, layouts, warnings |
 | `Tools/fake_zr.py`, `Tools/make_frames.swift` | the simulated camera and its test frames |
+| `Tools/test.sh` | runs the tests, with or without Xcode |
 | `Tools/make_brand.swift` | draws the app icon and everything in `brand/` |
-| `Vendor/OpenCine` | the camera library, unmodified |
 
 The Swift package and its executable are still called `ZRRemote`, the app's first name.
 
@@ -332,8 +431,9 @@ apart (see [BRANDING.md](BRANDING.md#using-the-name-and-the-mark)). These are al
    colours from `Theme`, so that one file recolours the app.
 5. **Docs:** this README, `BRANDING.md` and `PRODUCT.md`.
 
-Then `./build-app.sh`. If you change the camera code, keep it in OpenCine's shape (or contribute
-it upstream), so your fork can follow OpenCine's fixes.
+Then `./build-app.sh`. If you change the camera code, run `Tools/test.sh`: the camera-layer tests
+start the simulator. `docs/protocol-notes.md` says where each wire fact comes from and how sure it
+is.
 
 ## Contributing
 
@@ -343,15 +443,17 @@ include the connection log (it has a copy button) and the camera's model and fir
 
 ## Credits
 
-- [OpenCine](https://github.com/erik-sutton95/OpenCine) by Erik Sutton and contributors: the
-  camera protocol and monitoring code, Apache-2.0. Its `LICENSE` and `NOTICE` ship inside the app.
+- [OpenCine](https://github.com/erik-sutton95/OpenCine) by Erik Sutton and contributors
+  (Apache-2.0): the reference for the camera protocol, and the source of the picture code and USB
+  device handling adapted here (see [NOTICE](NOTICE)). Viewfinder's `LICENSE` and `NOTICE` ship
+  inside the app.
 - [OpenZCine](https://github.com/erik-sutton95/OpenZCine): the phone apps whose monitoring tools
   and pairing flow Viewfinder follows.
 - The app icon is drawn from its owner's mark.
 
 ## License
 
-[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for what's included from OpenCine.
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for what's adapted from OpenCine.
 
 Nikon, Nikon Z and ZR are trademarks of Nikon Corporation. Viewfinder is an independent
 open-source project and is not affiliated with, endorsed by or supported by Nikon. Nikon's

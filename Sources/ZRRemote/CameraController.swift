@@ -268,6 +268,12 @@ final class CameraController: ObservableObject {
     @Published private(set) var log: [String] = []
     /// Nikon cameras plugged into this Mac's USB ports.
     @Published private(set) var usbCameras: [USBCameraEntry] = []
+    /// Wi-Fi cameras connected to before, newest first (the welcome window's Recent list).
+    @Published private(set) var recentCameras: [RecentCamera] =
+        RecentCameras.load()
+        ?? RecentCameras.seed(
+            lastHost: UserDefaults.standard.string(forKey: "lastHost"),
+            pairedHosts: UserDefaults.standard.stringArray(forKey: "pairedHosts") ?? [])
     /// How the current (or last attempted) connection reaches the camera.
     @Published private(set) var linkKind: NikonLinkKind = .wifi
     @Published var streamPreset: StreamSize =
@@ -485,7 +491,21 @@ final class CameraController: ObservableObject {
         appendLog("forgot pairing for \(host)")
     }
 
-    var isPaired: Bool { pairedHosts.contains(manualHost.trimmingCharacters(in: .whitespaces)) }
+    var isPaired: Bool { isPaired(host: manualHost) }
+
+    func isPaired(host: String) -> Bool { pairedHosts.contains(host.trimmingCharacters(in: .whitespaces)) }
+
+    /// Takes an address off the Recent list. Its pairing stays until it is forgotten as well.
+    func removeRecent(host: String) {
+        recentCameras = RecentCameras.removing(host: host, from: recentCameras)
+        RecentCameras.save(recentCameras)
+    }
+
+    private func rememberRecent(host: String, model: String?) {
+        let camera = RecentCamera(host: host, name: RecentCameras.displayName(model: model ?? ""), lastUsed: Date())
+        recentCameras = RecentCameras.recording(camera, in: recentCameras)
+        RecentCameras.save(recentCameras)
+    }
 
     private func runConnect(host: String) async {
         do {
@@ -822,7 +842,10 @@ final class CameraController: ObservableObject {
         linkKind = camera.kind
         isSimulatorLink = await camera.isSimulator()
         loadStreamSettings()
-        if camera.kind == .wifi { rememberPairing(host) }
+        if camera.kind == .wifi {
+            rememberPairing(host)
+            rememberRecent(host: host, model: info?.model)
+        }
         if let info {
             appendLog(
                 "connected over \(camera.kind == .usb ? "USB-C" : "Wi-Fi"): \(info.manufacturer) \(info.model) fw \(info.firmware)")

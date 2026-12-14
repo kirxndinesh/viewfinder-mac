@@ -11,7 +11,7 @@
 
 <p align="center">
   <img src="docs/screenshots/monitor-recording.jpg" alt="Viewfinder recording: the live picture with the REC tally, timecode and a red rule along the top strip, the exposure strip along the bottom, and the inspector on the right" width="49%">
-  <img src="docs/screenshots/connect.jpg" alt="The connect screen: an orange film leader with the steps to take on the camera, and the camera address field with an orange Connect button" width="49%">
+  <img src="docs/screenshots/connect.jpg" alt="The welcome window: the app icon and three ways in on the left (USB-C, Wi-Fi, set up the camera), and the cameras on the cable, used recently and on this network on the right" width="49%">
 </p>
 
 Viewfinder turns a Mac into a monitor and remote for a Nikon ZR (and other Nikon Z bodies) over
@@ -146,8 +146,8 @@ over a cable. It is not the camera's webcam mode (UVC), which stops the camera r
    Viewfinder with the camera plugged in. It connects by itself and the picture comes up first;
    the readouts fill in a moment later.
 
-There is no pairing over the cable. After **Disconnect**, the camera stays listed under **USB-C**
-on the connect screen until you press **Connect** or plug it in again. If two cameras are plugged
+There is no pairing over the cable. After **Disconnect**, the camera stays listed under **On the
+cable** in the welcome window until you press **Connect** or plug it in again. If two cameras are plugged
 in at once, pick one there.
 
 macOS reads the camera's card before it lets any app talk to the camera, each time the cable goes
@@ -177,8 +177,11 @@ film:
   the foot. ⌃⌘S (View → Hide Inspector) or the button at the right of the top strip hides it, and
   a Record button joins the top strip.
 
-The connect screen carries the film-base orange and the steps to take on the camera. That orange
-never appears beside the picture.
+Before a camera is connected, the welcome window lists every camera Viewfinder can reach: on the
+cable, used before over Wi-Fi (**Recent**, newest first), and found on this network by **Search**.
+Double-click one, or select it and press Return. **Connect over Wi-Fi…** takes an address, and
+**Set up the camera** shows the camera's menus for USB-C and Wi-Fi. The welcome window carries the
+film-base orange; that orange never appears beside the picture.
 
 ## Using it
 
@@ -201,7 +204,7 @@ never appears beside the picture.
 - **Disconnect or quit:** ends live view and sends CloseSession so the camera frees its slot
   straight away. Over USB-C there is no CloseSession: macOS keeps its own session with the camera
   while the cable is in. It never stops a recording in progress.
-- **Connection log:** in the inspector and on the connect screen, with a copy button. Include it
+- **Connection log:** in the inspector and in the welcome window, with a copy button. Include it
   when reporting a problem.
 
 ## Monitoring
@@ -374,7 +377,8 @@ without it ([docs/picture-parity.md](docs/picture-parity.md)).
 |---|---|
 | `Sources/ZRRemote/ZRRemoteApp.swift` | the app, its windows, menus and shortcuts |
 | `Sources/ZRRemote/CameraController.swift` | the connection: pairing, live view, properties, recording |
-| `Sources/ZRRemote/ConnectView.swift` | the connect screen and pairing |
+| `Sources/ZRRemote/ConnectView.swift` | the welcome window, its sheets, and pairing |
+| `Sources/ZRRemote/RecentCameras.swift` | the welcome window's Recent list |
 | `Sources/ZRRemote/ContentView.swift` | the monitor: picture, edge strips, inspector |
 | `Sources/ZRRemote/Monitoring.swift` | monitoring settings, LUTs, and the renderer that draws the assists |
 | `Sources/ZRRemote/ScopeViews.swift` | histogram, waveform, parade, vectorscope and the frame guides |
@@ -414,7 +418,7 @@ apart (see [BRANDING.md](BRANDING.md#using-the-name-and-the-mark)). These are al
 
 1. **Name and tagline**
    - `AppInfo.name` and `AppInfo.tagline` in `Sources/ZRRemote/Theme.swift`. The window, the
-     connect screen, the LUT folder and the Local Network message all read these.
+     welcome window, the LUT folder and the Local Network message all read these.
    - `CFBundleName`, `CFBundleDisplayName` and `NSLocalNetworkUsageDescription` in
      `Resources/Info.plist`.
    - `APP="build/Viewfinder.app"` in `build-app.sh`.

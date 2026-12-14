@@ -5,6 +5,7 @@ import SwiftUI
 enum AppInfo {
     static let name = "Viewfinder"
     static let tagline = "Live view and remote for the Nikon ZR"
+    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 }
 
 /// The app's roles, mapped onto the OpenDesigner tokens in DesignTokens.swift (generated from
@@ -45,6 +46,8 @@ enum Theme {
     static let onRecording = DS.Colors.textOnDanger
     static let focusFound = DS.Colors.borderFocusConfirmed
     static let warning = DS.Colors.textWarning
+    /// A camera that is ready: on the cable with its session open.
+    static let ready = DS.Colors.textSuccess
     static let danger = DS.Colors.textDanger
     static let accent = DS.Colors.bgAccentBold
 
@@ -55,6 +58,8 @@ enum Theme {
     /// Room for the close, minimise and zoom buttons at the top left of a window with no title bar.
     static let windowButtonsInset: CGFloat = DS.Space.space80
     static let inspectorWidth: CGFloat = DS.Space.space96 * 3 + DS.Space.space32
+    /// The welcome window's left side: the app, and the three ways in.
+    static let welcomeWidth: CGFloat = DS.Space.space96 * 4 + DS.Space.space32
     static let hairline: CGFloat = DS.Radius.borderWidth1
     /// The red rule along the strips' picture edges while the camera records.
     static let tallyRule: CGFloat = DS.Radius.borderWidth4
